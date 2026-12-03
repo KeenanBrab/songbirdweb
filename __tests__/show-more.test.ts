@@ -1,4 +1,4 @@
-import { nextLimit, canShowMore, canShowMoreItunes, albumCountLabel, SHOW_MORE_STEP, ITUNES_MAX } from '../app/lib/show-more'
+import { nextLimit, canShowMore, canShowMoreItunes, albumRow, SHOW_MORE_STEP, ITUNES_MAX } from '../app/lib/show-more'
 
 describe('show more', () => {
     it('raises the limit by 10 per tap', () => {
@@ -32,13 +32,37 @@ describe('iTunes show more', () => {
     })
 })
 
-describe('album count label', () => {
-    it('is "in library X of Y" with a track count', () => {
-        expect(albumCountLabel({ track_count: 17, in_library_count: 2, song_count: 3 })).toBe('in library 2 of 17')
+describe('album row', () => {
+    const row = (inLibrary: number, onSongbird: number, trackCount: number | null) => albumRow({ inLibrary, onSongbird, trackCount })
+
+    it('says how long the album is, then what is yours and on songbird', () => {
+        expect(row(2, 9, 11)).toEqual({ total: '11 songs', counts: '2 in your library · 9 on songbird' })
     })
 
-    it('is "N songs" without one', () => {
-        expect(albumCountLabel({ track_count: null, in_library_count: 1, song_count: 4 })).toBe('4 songs')
-        expect(albumCountLabel({ track_count: null, in_library_count: 1, song_count: 1 })).toBe('1 song')
+    it('drops "in your library" when you have none', () => {
+        expect(row(0, 9, 11).counts).toBe('9 on songbird')
+    })
+
+    it('ticks only a whole album', () => {
+        expect(row(11, 11, 11)).toEqual({ total: '11 songs', counts: '✓ all in your library' })
+        expect(row(10, 11, 11).counts).toBe('10 in your library · 11 on songbird')
+        expect(row(1, 1, 1)).toEqual({ total: '1 song', counts: '✓ all in your library' })
+    })
+
+    it('says when songbird has none of it', () => {
+        expect(row(0, 0, 11)).toEqual({ total: '11 songs', counts: 'none on songbird yet' })
+    })
+
+    it('invents no total, and so no tick, without a track count', () => {
+        expect(row(1, 1, null)).toEqual({ total: null, counts: '1 in your library · 1 on songbird' })
+        expect(row(0, 4, null)).toEqual({ total: null, counts: '4 on songbird' })
+    })
+
+    it('takes the larger total when songbird has more than the album says', () => {
+        expect(row(0, 12, 10)).toEqual({ total: '12 songs', counts: '12 on songbird' })
+    })
+
+    it('copes with nothing at all', () => {
+        expect(row(0, 0, null)).toEqual({ total: null, counts: 'none on songbird yet' })
     })
 })

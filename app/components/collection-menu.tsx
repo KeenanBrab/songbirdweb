@@ -18,7 +18,6 @@ export interface MenuItem {
     onSelect?: () => void
     /** A sub-list shown under the item when it is picked (Add to playlist). */
     children?: MenuItem[]
-    hint?: string
     danger?: boolean
     disabled?: boolean
 }
@@ -33,7 +32,7 @@ const itemClass = 'whitespace-nowrap block w-full text-left px-3 py-2 text-sm ho
  * right-click or long-press. `songs` is null while a playlist's songs load.
  * Above the pop-ups (z-80), like the song menu.
  */
-export default function CollectionMenu({ pos, onClose, songs, source, share, before = [], after = [] }: {
+export default function CollectionMenu({ pos, onClose, songs, source, share, before = [], after = [], only }: {
     pos: MenuPos
     onClose: () => void
     songs: CollectionSong[] | null
@@ -42,8 +41,11 @@ export default function CollectionMenu({ pos, onClose, songs, source, share, bef
     share?: { kind: ShareCollectionKind; id: string }
     before?: MenuItem[]
     after?: MenuItem[]
+    /** These items and no others, where the collection's own don't apply. */
+    only?: MenuItem[]
 }) {
-    const items = [...before, ...useCollectionItems(songs, source, share), ...after]
+    const own = useCollectionItems(songs, source, share)
+    const items = only ?? [...before, ...own, ...after]
     const [openChild, setOpenChild] = useState<string | null>(null)
     const ref = useRef<HTMLDivElement>(null)
     const [place, setPlace] = useState({ top: pos.y + 4, left: Math.max(4, Math.min(pos.x, window.innerWidth - MENU_W - 4)) })
@@ -98,7 +100,6 @@ export default function CollectionMenu({ pos, onClose, songs, source, share, bef
                             className={`${itemClass} ${item.danger ? 'text-red-500' : ''}`}
                         >
                             {item.label}
-                            {item.hint && <span className="block text-xs text-gray-400 whitespace-normal">{item.hint}</span>}
                         </button>
                         {item.children && openChild === item.label && (
                             <div className="border-t border-gray-100 dark:border-gray-700">
@@ -153,7 +154,7 @@ function useCollectionItems(
         { label: 'Play next', disabled: playable.length === 0, onSelect: () => queueSongs(playable, 'next') },
         { label: 'Play last', disabled: playable.length === 0, onSelect: () => queueSongs(playable, 'last') },
         allSaved
-            ? { label: 'Remove offline', hint: 'un-saves these songs everywhere', onSelect: () => { void removeOffline() } }
+            ? { label: 'Remove offline', onSelect: () => { void removeOffline() } }
             : {
                 label: 'Save offline',
                 disabled: !online || savingAll || songs.length === 0,
@@ -161,7 +162,6 @@ function useCollectionItems(
             },
         ...(share ? [{
             label: 'Copy share link',
-            hint: 'public songs only · expires in a day',
             disabled: !online,
             onSelect: () => { void copyShareLink(share) },
         }] : []),

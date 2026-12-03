@@ -3,6 +3,7 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import { fetchPropertiesFromItunes } from "../../../lib/data"
 import SongsSelector from "../../../components/songs"
+import StoreAlbum from "../../../components/store-album"
 import { ShowMore } from "../../../components/server-albums"
 import { SongRowsSkeleton } from "../../../components/skeletons"
 import QueryError from "../../../components/query-error"
@@ -31,6 +32,9 @@ export default function Page() {
     if (error) return <main className="p-4"><QueryError error={error} retry={refetch} context="search results" /></main>
     if (!songs || songs.length === 0) return <main className="p-4"><p className="text-gray-400 text-sm">no iTunes matches</p></main>
 
+    // A lookup is an iTunes album opened with nothing of it on songbird.
+    if (lookup) return <main data-testid="itunes-results"><StoreAlbum key={query} collectionId={query} songs={songs} /></main>
+
     function showMore() {
         const params = new URLSearchParams(searchParams)
         params.set('limit', String(nextLimit(limit, ITUNES_MAX)))
@@ -39,9 +43,8 @@ export default function Page() {
 
     return (
         <main data-testid="itunes-results">
-            <SongsSelector key={`${lookup}:${query}`} songs={songs} label="iTunes" />
-            {/* An album's track lookup already asks for every track. */}
-            {!lookup && canShowMoreItunes(songs.length, limit, ITUNES_MAX) && (
+            <SongsSelector key={query} songs={songs} label="iTunes" />
+            {canShowMoreItunes(songs.length, limit, ITUNES_MAX) && (
                 <div className="px-2 pb-3"><ShowMore loading={isFetching} onClick={showMore} /></div>
             )}
         </main>

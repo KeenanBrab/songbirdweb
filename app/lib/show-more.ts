@@ -23,13 +23,25 @@ export function canShowMoreItunes(count: number, limit: number, max: number): bo
 }
 
 export interface AlbumCounts {
-    track_count: number | null
-    in_library_count: number
-    song_count: number
+    inLibrary: number
+    onSongbird: number
+    /** The album's own number of tracks, when anything knows it. */
+    trackCount: number | null
 }
 
-/** "in library X of Y" when the album's track count is known, else "N songs". */
-export function albumCountLabel(a: AlbumCounts): string {
-    if (a.track_count) return `in library ${a.in_library_count} of ${a.track_count}`
-    return `${a.song_count} ${a.song_count === 1 ? 'song' : 'songs'}`
+const songs = (n: number) => `${n} ${n === 1 ? 'song' : 'songs'}`
+
+/**
+ * An album row's two lines: how many songs the album has, when known, then how
+ * many are in your library and on songbird.
+ */
+export function albumRow({ inLibrary, onSongbird, trackCount }: AlbumCounts) {
+    const total = Math.max(trackCount ?? 0, onSongbird)
+    const mine = Math.min(inLibrary, total)
+    let counts: string
+    if (onSongbird === 0) counts = 'none on songbird yet'
+    else if (trackCount && mine === total) counts = '✓ all in your library'
+    else counts = [mine > 0 && `${mine} in your library`, `${onSongbird} on songbird`].filter(Boolean).join(' · ')
+    // Without a track count, what songbird has says nothing about the album's length.
+    return { total: trackCount ? songs(total) : null, counts }
 }

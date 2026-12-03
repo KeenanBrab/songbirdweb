@@ -10,7 +10,8 @@ import { useDebouncedValue } from '../lib/use-debounce'
 import { queryKeys } from '../lib/query-keys'
 import { usePlayer } from './player'
 import Song from './song'
-import ServerAlbums, { ShowMore } from './server-albums'
+import ServerAlbums, { ResultActions, ShowMore } from './server-albums'
+import { buttonClass } from './button'
 import { SERVER_MAX, canShowMore, nextLimit } from '../lib/show-more'
 
 const INSTANT_SONGS = 6
@@ -74,7 +75,8 @@ export default function Search() {
     const debounceSettled = text.trim() === debouncedText.trim()
     const internalResults: DownloadedSong[] = showResults ? (indexResults ?? []) : []
     const openAlbumId = searchParams.get('album')
-    const showAlbums = mode === 'album' && text.trim().length >= 1 && !openAlbumId
+    // An opened album, on songbird or only on iTunes, has the page to itself.
+    const showAlbums = mode === 'album' && text.trim().length >= 1 && !openAlbumId && !searchParams.get('lookup')
 
     function searchItunes() {
         inputRef.current?.form?.requestSubmit()
@@ -221,18 +223,20 @@ export default function Search() {
                             />
                         ))}
                     </div>
-                    {debounceSettled && canShowMore(internalResults.length, indexLimit, SERVER_MAX) && (
-                        <ShowMore loading={indexFetching} onClick={() => setMore({ query: debouncedText, limit: nextLimit(indexLimit, SERVER_MAX) })} />
-                    )}
-                    {!itunesVisible && (
-                        <button
-                            type="button"
-                            onClick={searchItunes}
-                            className="text-xs text-sky-500 hover:text-sky-400 px-1 pt-2 text-left"
-                        >
-                            {`search iTunes for "${text.trim()}" →`}
-                        </button>
-                    )}
+                    <ResultActions>
+                        {debounceSettled && canShowMore(internalResults.length, indexLimit, SERVER_MAX) && (
+                            <ShowMore loading={indexFetching} onClick={() => setMore({ query: debouncedText, limit: nextLimit(indexLimit, SERVER_MAX) })} />
+                        )}
+                        {!itunesVisible && (
+                            <button
+                                type="button"
+                                onClick={searchItunes}
+                                className={`${buttonClass()} mt-2 min-w-0 truncate`}
+                            >
+                                {`search iTunes for "${text.trim()}"`}
+                            </button>
+                        )}
+                    </ResultActions>
                 </div>
             ) : !itunesVisible && debounceSettled && !indexFetching ? (
                 <div className="px-2 pb-3">
@@ -241,25 +245,28 @@ export default function Search() {
                     <button
                         type="button"
                         onClick={searchItunes}
-                        className="text-xs text-sky-500 hover:text-sky-400 px-1 pt-2 text-left block"
+                        className={`${buttonClass()} mt-2 max-w-full truncate block`}
                     >
-                        {`search iTunes for "${text.trim()}" →`}
+                        {`search iTunes for "${text.trim()}"`}
                     </button>
                 </div>
             ) : null)}
             {showAlbums && (
                 <div data-testid="album-results" className="px-2 pb-3">
                     <p className="text-gray-400 text-sm pb-2">{"On Songbird"}</p>
-                    <ServerAlbums query={debouncedText} onOpen={a => openServerAlbum(a.id)} />
-                    {!itunesVisible && debounceSettled && (
-                        <button
-                            type="button"
-                            onClick={searchItunes}
-                            className="text-xs text-sky-500 hover:text-sky-400 px-1 pt-2 text-left block"
-                        >
-                            {`search iTunes for "${text.trim()}" →`}
-                        </button>
-                    )}
+                    <ServerAlbums
+                        query={debouncedText}
+                        onOpen={a => openServerAlbum(a.id)}
+                        action={!itunesVisible && debounceSettled && (
+                            <button
+                                type="button"
+                                onClick={searchItunes}
+                                className={`${buttonClass()} mt-2 min-w-0 truncate`}
+                            >
+                                {`search iTunes for "${text.trim()}"`}
+                            </button>
+                        )}
+                    />
                 </div>
             )}
         </>

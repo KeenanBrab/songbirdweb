@@ -1,6 +1,6 @@
 import { test, expect } from '../e2e/fixtures/test'
 import { login, apiLogin, pickFirstLibrarySong, API_V1 } from '../e2e/helpers'
-import { LibraryPage, PlayerBar } from '../e2e/pages'
+import { DownloadPage, LibraryPage, PlayerBar } from '../e2e/pages'
 
 const LIBRARY = '/library'
 
@@ -159,6 +159,60 @@ test.describe('mobile responsive behaviors', () => {
     if (await sourceLink.isVisible()) {
       await sourceLink.click()
       await expect(player.queuePanel).not.toBeVisible({ timeout: 3000 })
+    }
+  })
+
+  test('album page: the counts sit on their own line and fit the screen', async ({ page }) => {
+    const api = await apiLogin()
+    const lib = await (await api.get(`${API_V1}/songs/library`)).json()
+    await api.dispose()
+    const song = lib.find((s: { album?: unknown }) => s.album)
+    expect(song, 'a seed song on an album').toBeTruthy()
+    await page.goto(`/download/album?album=${song.album_id}`)
+    const header = page.getByTestId('album-catalog')
+    await expect(header.getByTestId('album-count')).toBeVisible({ timeout: 10000 })
+    const artist = (await header.getByRole('paragraph').first().boundingBox())!
+    const count = (await header.getByTestId('album-count').boundingBox())!
+    expect(count.y).toBeGreaterThanOrEqual(artist.y + artist.height)
+    expect(count.height).toBeLessThan(30)
+    expect(count.x + count.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+    const actions = (await header.getByTestId('album-actions').boundingBox())!
+    expect(actions.x + actions.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+  })
+})
+
+test.describe('mobile album search', () => {
+  // WebKit sends a request the service worker handles past page.route, so the mocks below need it off.
+  test.use({ serviceWorkers: 'block' })
+  test.beforeEach(async ({ page }) => { await login(page) })
+
+  test('album search: the counts of both lists fit the screen', async ({ page }) => {
+    const api = await apiLogin()
+    const lib = await (await api.get(`${API_V1}/songs/library`)).json()
+    await api.dispose()
+    const song = lib.find((s: { album?: unknown }) => s.album)
+    expect(song, 'a seed song on an album').toBeTruthy()
+    const store = { artistName: 'A Band With A Rather Long Name', collectionName: 'Phone Album', trackCount: 12, collectionId: 4444 }
+    await page.route('**/v1/properties/itunes*', route => route.fulfill({ json: [store] }))
+    await page.route('**/v1/albums/match', route => route.fulfill({ json: { matches: [{ provider_id: '4444', album_id: song.album_id, song_count: 3, in_library_count: 1 }] } }))
+    const dl = new DownloadPage(page)
+    const search = async (q: string) => {
+      await dl.goto()
+      await dl.albumBtn.click()
+      await page.getByTestId('download-search').fill(q)
+    }
+    const width = page.viewportSize()!.width
+    const server = page.locator(`[data-server-album="${song.album_id}"]`)
+    await search(song.album.name)
+    for (const row of [server, page.getByTestId('itunes-results').getByRole('button').filter({ hasText: 'Phone Album' })]) {
+      if (row !== server) {
+        await search('phone album')
+        await page.getByRole('button', { name: 'search iTunes for "phone album"' }).click()
+      }
+      const count = row.getByTestId('album-count')
+      await expect(count).toBeVisible({ timeout: 10000 })
+      const box = (await count.boundingBox())!
+      expect(box.x + box.width).toBeLessThanOrEqual(width)
     }
   })
 })

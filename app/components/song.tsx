@@ -361,7 +361,7 @@ function SongInner({ song, selected, onClick, inLibrary: initialInLibrary, cache
     ) : null
 
     const actions = (
-        <div className={queueStyle ? 'flex items-center gap-3' : 'flex flex-col items-center gap-2'}>
+        <div className={queueStyle ? 'flex items-center gap-3' : `flex flex-col items-center ${compact ? 'gap-1' : 'gap-2'}`}>
             {queueStyle ? <div className="order-last">{kebabMenu}</div> : kebabMenu}
             {song.songId && (
                 <button

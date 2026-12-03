@@ -81,11 +81,11 @@ test.describe('playlists: create / add songs / delete', () => {
         const tile = page.locator('button').filter({ hasText: name }).first()
         await expect(tile).toBeVisible({ timeout: 5000 })
 
-        page.once('dialog', d => d.accept())
         await tile.click({ button: 'right' })
         const contextMenu = page.getByTestId('collection-menu').first()
         await expect(contextMenu).toBeVisible({ timeout: 3000 })
         await contextMenu.getByRole('button', { name: 'Delete', exact: true }).click()
+        await page.getByTestId('confirm-dialog').getByRole('button', { name: 'Yes, delete' }).click()
 
         await expect(page.locator('button').filter({ hasText: name })).toHaveCount(0, { timeout: 5000 })
 
@@ -212,9 +212,9 @@ test.describe('playlists: create / add songs / delete', () => {
         await page.getByRole('button', { name: 'save', exact: true }).click()
         await expect.poll(stored, { timeout: 5000 }).toBe(renamed)
 
-        page.once('dialog', dialog => dialog.accept())
         await page.getByTestId('collection-menu-button').click()
         await menu.getByRole('button', { name: 'Delete', exact: true }).click()
+        await page.getByTestId('confirm-dialog').getByRole('button', { name: 'Yes, delete' }).click()
         await expect.poll(stored, { timeout: 5000 }).toBeNull()
         await expect(page.getByTestId('collection-play')).toHaveCount(0)
     })

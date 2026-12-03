@@ -336,3 +336,27 @@ export async function expectStable<T>(read: () => Promise<T> | T, ms = 1500): Pr
         return moved ?? (Date.now() >= end ? 'stable' : 'waiting')
     }, { timeout: ms + 5000, intervals: [100] }).toBe('stable')
 }
+
+/** A tiny tagged mp3 imported into the caller's library: a song on an album of its own. */
+export async function importTaggedSong(api: APIRequestContext, tags: { title: string; artist: string; album: string }): Promise<{ uuid: string; albumId: string }> {
+    const frame = (id: string, text: string) => {
+        const body = Buffer.concat([Buffer.from([0]), Buffer.from(text, 'latin1')])
+        const head = Buffer.alloc(10)
+        head.write(id)
+        head.writeUInt32BE(body.length, 4)
+        return Buffer.concat([head, body])
+    }
+    const frames = Buffer.concat([frame('TIT2', tags.title), frame('TPE1', tags.artist), frame('TALB', tags.album), frame('TCON', 'Rock'), frame('TRCK', '1/1'), frame('TPOS', '1/1'), frame('TYER', '2001')])
+    // ID3v2.3 header with a syncsafe size, then one silent MP3 frame.
+    const size = [21, 14, 7, 0].map(shift => (frames.length >> shift) & 0x7f)
+    const buffer = Buffer.concat([Buffer.from([0x49, 0x44, 0x33, 3, 0, 0, ...size]), frames, Buffer.from([0xff, 0xfb, 0x90, 0]), Buffer.alloc(413)])
+    const res = await api.post(`${API_V1}/import`, { multipart: { file: { name: `${tags.title}.mp3`, mimeType: 'audio/mpeg', buffer } } })
+    expect(res.ok()).toBe(true)
+    const { job_id } = await res.json()
+    let job: { status: string; song_id?: string; error?: string } = { status: 'pending' }
+    await expect.poll(async () => (job = await (await api.get(`${API_V1}/import/${job_id}`)).json()).status, { timeout: 15000 }).toBe('done')
+    const lib = await (await api.get(`${API_V1}/songs/library`)).json()
+    const song = lib.find((s: { uuid: string }) => s.uuid === job.song_id)
+    expect(song?.album_id, 'the imported song is on an album').toBeTruthy()
+    return { uuid: song.uuid, albumId: song.album_id }
+}

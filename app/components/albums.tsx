@@ -12,7 +12,7 @@ export default function Albums({ albums }: { albums: AlbumProps[] }) {
     const noActiveIndex = -1
     const [activeIndex, setActiveIndex] = useState(noActiveIndex);
     const router = useRouter()
-    const { data: matches = [], isPending: matchPending } = useQuery({
+    const { data: matches = [], isPending: matchPending, isSuccess: matched } = useQuery({
         queryKey: ['album-store-match', albums.map(a => a.collectionId)],
         queryFn: () => matchStoreAlbums(albums),
         enabled: albums.length > 0,
@@ -57,7 +57,7 @@ export default function Albums({ albums }: { albums: AlbumProps[] }) {
                 {
                     albums.length > 0 ? (
                     albums.map((
-                        album: AlbumProps, i) => <Album key={i} album={album} match={matchOf(album)} selected={activeIndex === i} onClick={() => setActiveIndex(i)}></Album>
+                        album: AlbumProps, i) => <Album key={i} album={album} match={matchOf(album)} matched={matched} selected={activeIndex === i} onClick={() => setActiveIndex(i)}></Album>
                     )
                     ) :
                     (

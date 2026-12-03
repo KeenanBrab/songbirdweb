@@ -13,6 +13,10 @@ interface Props {
     onPick: (choice: AlbumChoice, shown: { name: string; artist: string }) => void
     /** The album artist a new album gets: '' lets the server use the track artist. */
     newAlbumArtist: string
+    /** The song's track artist, which a new album without an album artist takes. */
+    trackArtist?: string
+    /** Offer only albums that exist, leaving this one out (the merge target). */
+    existingOnly?: { except: string }
 }
 
 /**
@@ -20,10 +24,13 @@ interface Props {
  * Typing alone changes nothing; only a pick does, so a song can't land on a
  * near-duplicate album by a typo.
  */
-export default function AlbumPicker({ name, onPick, newAlbumArtist }: Props) {
+export default function AlbumPicker({ name, onPick, newAlbumArtist, trackArtist = '', existingOnly }: Props) {
     const [query, setQuery] = useState(name)
     const [open, setOpen] = useState(false)
     const [results, setResults] = useState<AlbumResult[]>([])
+    // The album a new one with the typed name would turn out to be, and for which name.
+    // undefined album: the API doesn't decide (an older one); fall back to the exact name.
+    const [match, setMatch] = useState<{ query: string; album: AlbumResult | null | undefined } | null>(null)
     const [loading, setLoading] = useState(false)
     const [active, setActive] = useState(0)
     const listId = useId()
@@ -38,25 +45,32 @@ export default function AlbumPicker({ name, onPick, newAlbumArtist }: Props) {
         const controller = new AbortController()
         setLoading(true)
         const timer = setTimeout(() => {
-            searchAlbums(q, RESULT_LIMIT, 0, controller.signal)
-                .then(page => { setResults(page.items); setActive(0) })
-                .catch(() => { if (!controller.signal.aborted) setResults([]) })
+            searchAlbums(q, RESULT_LIMIT, 0, controller.signal, existingOnly ? undefined : { album: newAlbumArtist, track: trackArtist })
+                .then(page => {
+                    setResults(page.items)
+                    setMatch({ query: q, album: page.key_match })
+                    setActive(0)
+                })
+                .catch(() => { if (!controller.signal.aborted) { setResults([]); setMatch(null) } })
                 .finally(() => { if (!controller.signal.aborted) setLoading(false) })
         }, SEARCH_DEBOUNCE_MS)
         return () => { clearTimeout(timer); controller.abort() }
-    }, [query, open])
+    }, [query, open, newAlbumArtist, trackArtist, existingOnly])
 
     const typed = query.trim()
-    const exact = results.some(r => r.name.toLowerCase() === typed.toLowerCase())
+    // The server decides what counts as the same album. The search is by
+    // substring, so a differently spelled match may be missing from it.
+    const same = sameAlbum(match?.query === typed ? match.album : null, results, typed)
+    const offered = same && !results.some(r => r.id === same.id) ? [same, ...results] : results
     const options: { key: string; label: string; sub?: string; locked?: boolean; pick: () => void }[] = [
-        ...results.map(r => ({
+        ...offered.filter(r => r.id !== existingOnly?.except).map(r => ({
             key: r.id,
             label: r.name,
             sub: albumDetail(r),
             locked: r.private,
             pick: () => onPick({ id: r.id }, { name: r.name, artist: r.artist }),
         })),
-        ...(typed && !exact ? [{
+        ...(typed && !same && !existingOnly ? [{
             key: 'create',
             label: `Create '${typed}'`,
             pick: () => onPick({ name: typed, artist: newAlbumArtist }, { name: typed, artist: newAlbumArtist }),
@@ -128,6 +142,16 @@ export default function AlbumPicker({ name, onPick, newAlbumArtist }: Props) {
             )}
         </div>
     )
+}
+
+/**
+ * The album a song tagged `typed` would land on. The server decides (its
+ * `key_match`); an older API sends no such field (undefined), and then only
+ * an exact name, case aside, counts.
+ */
+export function sameAlbum<T extends { name: string }>(answer: T | null | undefined, results: T[], typed: string): T | null {
+    if (answer !== undefined) return answer
+    return results.find(r => r.name.toLowerCase() === typed.toLowerCase()) ?? null
 }
 
 /** Tells same-named albums apart: "Pink Floyd · 8 songs · iTunes". */

@@ -820,7 +820,7 @@ export default function LibraryList() {
     }
 
     return (
-        <div ref={listContainerRef} className={`relative pr-7${selectMode ? ' select-none' : ''}`}>
+        <div ref={listContainerRef} className={`relative pr-1 md:pr-2${selectMode ? ' select-none' : ''}`}>
             {/* Sticky header: toolbar + banners */}
             <div ref={stickyHeaderRef} className="md:sticky md:top-11 md:z-40 md:-mx-6 md:px-6 md:bg-[var(--background)]/90 md:backdrop-blur-md frosted-bar md:border-b border-gray-100 dark:border-gray-800 md:pt-2">
             {failedIds.size > 0 && (
@@ -1024,7 +1024,7 @@ export default function LibraryList() {
                             </button>
                         </div>
                         <div className={isDesktop
-                            ? "grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2 md:gap-6 mb-6"
+                            ? "grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2 mb-6"
                             : "flex flex-col mb-6"
                         }>
                             {group.map(song => song.properties && (
@@ -1067,7 +1067,7 @@ export default function LibraryList() {
                             <span className="text-xs font-bold text-sky-500 tracking-widest">{letter}</span>
                         </div>
                         <div className={isDesktop
-                            ? "grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2 md:gap-6 mb-4"
+                            ? "grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2 mb-4"
                             : "flex flex-col mb-4"
                         }>
                             {group.map(song => song.properties && (

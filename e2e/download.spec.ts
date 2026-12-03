@@ -297,7 +297,7 @@ test.describe('download page', () => {
             await expect(dl.urlInput()).toBeVisible({ timeout: 5000 })
             await dl.urlInput().fill('https://archive.org/download/testmp3testfile/mpthreetest.mp3')
             await page.getByRole('button', { name: /^download$/i }).click()
-            await page.getByRole('button', { name: /add to library/i }).click({ timeout: 90000 })
+            await page.getByRole('button', { name: 'add to library', exact: true }).click({ timeout: 90000 })
 
             let found = false
             for (let i = 0; i < 30; i++) {
@@ -461,19 +461,28 @@ test.describe('download page', () => {
             await page.getByTestId('download-search').fill(album.name)
             const result = page.locator(`[data-server-album="${album.id}"]`)
             await expect(result).toBeVisible({ timeout: 10000 })
-            const before = album.track_count ? `in library 0 of ${album.track_count}` : `${onAlbum} ${onAlbum === 1 ? 'song' : 'songs'}`
-            await expect(result.getByTestId('album-count')).toHaveText(before)
+            // The album routes also report the count a plain album's tags agree on.
+            const known: number | null = (await (await api.get(`${API_V1}/albums/${album.id}`)).json()).album.track_count
+            const total = Math.max(known ?? 0, onAlbum)
+            const songs = `${total} ${total === 1 ? 'song' : 'songs'}`
+            await expect(result.getByTestId('album-count')).toHaveText(`${onAlbum} on songbird`)
+            if (known) await expect(result.getByTestId('album-total')).toHaveText(songs)
+            else await expect(result.getByTestId('album-total')).toHaveCount(0)
             // iTunes follows.
-            await expect(page.getByRole('button', { name: `search iTunes for "${album.name}" →` })).toBeVisible()
+            await expect(page.getByRole('button', { name: `search iTunes for "${album.name}"` })).toBeVisible()
 
             await result.click()
             await expect(page).toHaveURL(new RegExp(`album=${album.id}`))
             const catalog = page.getByTestId('album-catalog')
             await expect(catalog).toBeVisible()
             await expect(catalog.getByTestId('song-card').first()).toBeVisible()
+            // Merging albums is the admin's.
+            await expect(catalog.getByTestId('album-menu')).toHaveCount(0)
             await catalog.getByTestId('album-add-to-library').click()
             await expect(catalog.getByTestId('album-add-to-library')).toHaveCount(0)
-            if (album.track_count) await expect(catalog.getByTestId('album-count')).toHaveText(`in library ${onAlbum} of ${album.track_count}`)
+            const full = known && known <= onAlbum
+            const added = full ? '✓ all in your library' : `${onAlbum} in your library · ${onAlbum} on songbird`
+            await expect(catalog.getByTestId('album-count')).toHaveText(added, { timeout: 10000 })
             const after = await (await api.get(`${API_V1}/songs/library`)).json()
             expect(after.some((s: any) => s.uuid === song.uuid)).toBe(true)
             removed = null
@@ -536,7 +545,8 @@ test.describe('download page', () => {
         await page.goto(`${routes.downloadAlbum}?album=${albumId}`)
         const ghostRow = page.getByTestId('album-track').filter({ hasText: 'Ghost Track' })
         await expect(ghostRow.getByTestId('track-tag')).toHaveText('missing', { timeout: 10000 })
-        await expect(page.getByTestId('album-count')).toHaveText('in library 1 of 99')
+        await expect(page.getByTestId('album-total')).toHaveText('99 songs')
+        await expect(page.getByTestId('album-count')).toHaveText('1 in your library · 1 on songbird')
         await expect(page.getByTestId('album-match')).toHaveText(`1 missing · iTunes: “${song.album.name}”`)
         await ghostRow.getByTestId('song-card').click()
         await expect(page.getByPlaceholder('paste audio url…')).toBeVisible()
@@ -575,6 +585,36 @@ test.describe('download page', () => {
         await expect(page.getByTestId('album-catalog')).toBeVisible()
         await page.goBack()
         await expect(page.getByTestId('download-search')).toHaveValue('store album')
-        await expect(card.getByTestId('album-on-songbird')).toHaveText('on songbird: 3 of 12', { timeout: 10000 })
+        await expect(card.getByTestId('album-count')).toHaveText('1 in your library · 3 on songbird', { timeout: 10000 })
+        await expect(card.getByTestId('album-total')).toHaveText('12 songs')
+    })
+
+    test('an iTunes album with no songs on songbird says so', async ({ page }) => {
+        const store = { artistName: 'Band', collectionName: 'Nowhere Album', trackCount: 7, collectionId: 4343 }
+        await page.route('**/v1/properties/itunes*', route => route.fulfill({ json: [store] }))
+        await page.route('**/v1/albums/match', route => route.fulfill({ json: { matches: [] } }))
+        const dl = new DownloadPage(page)
+        await dl.gotoAlbumSearch('nowhere album')
+        const card = page.getByTestId('itunes-results').getByRole('button').filter({ hasText: 'Nowhere Album' })
+        await expect(card.getByTestId('album-count')).toHaveText('none on songbird yet', { timeout: 10000 })
+        await expect(card.getByTestId('album-total')).toHaveText('7 songs')
+    })
+
+    test('an iTunes album with nothing on songbird is laid out as the album page, every track missing', async ({ page }) => {
+        const track = (n: number) => ({ trackName: `Nowhere ${n}`, artistName: 'Band', collectionName: 'Nowhere Album', collectionId: 4343, trackNumber: n, trackCount: 2, artworkUrl100: '', primaryGenreName: 'Pop', releaseDate: '2020-01-01' })
+        const store = { artistName: 'Band', collectionName: 'Nowhere Album', trackCount: 2, collectionId: 4343 }
+        await page.route('**/v1/properties/itunes*', route =>
+            route.fulfill({ json: route.request().url().includes('lookup=true') ? [track(2), track(1)] : [store] }))
+        await page.route('**/v1/albums/match', route => route.fulfill({ json: { matches: [] } }))
+        const dl = new DownloadPage(page)
+        await dl.gotoAlbumSearch('nowhere album')
+        await page.getByTestId('itunes-results').getByRole('button').filter({ hasText: 'Nowhere Album' }).click()
+        const album = page.getByTestId('store-album')
+        await expect(album.getByTestId('album-total')).toHaveText('2 songs', { timeout: 10000 })
+        await expect(album.getByTestId('album-count')).toHaveText('none on songbird yet')
+        await expect(page.getByTestId('album-results')).toHaveCount(0)
+        await expect(album.getByTestId('album-track')).toHaveText([/Nowhere 1[\s\S]*missing/, /Nowhere 2[\s\S]*missing/])
+        await album.getByTestId('song-card').first().click()
+        await expect(dl.urlInput()).toBeVisible()
     })
 })

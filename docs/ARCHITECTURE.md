@@ -142,6 +142,12 @@ Cached artwork (e.g. served from the SW) cannot be re-optimized by `next/image` 
 | `app/components/editor-modal.tsx` | WaveSurfer waveform, cuts/fades/trim/volume/speed, draft autosave, job submit + poll |
 | `app/components/import-jobs-table.tsx` | Single shared poller for in-flight import jobs, paginated list, lifetime status counts |
 | `app/library/library-list.tsx` | Library views (songs/artists/albums/genres/playlists), bulk select, save-all-offline, alpha scrubber |
+| `app/components/album-catalog.tsx` | Album page: header with the count row, catalog songs, missing iTunes tracks, add to library; replaces the address when the API answers with a merged album's survivor |
+| `app/components/button.tsx` (`buttonClass`) | The one button look, for buttons and button-like links; actions are buttons, not small coloured text |
+| `app/components/confirm-dialog.tsx` | The app's one "are you sure?" (restore/revert, delete playlist, merge albums); no browser prompts |
+| `app/components/album-row.tsx` + `app/lib/show-more.ts` (`albumRow`) | The album's two count lines, from (in library, on songbird, track count) |
+| `app/components/album-merge.tsx` | Admin "Merge into…" from the album page's ⋮ (picker, confirm, `POST /admin/albums/{id}/merge`) |
+| `app/components/album-picker.tsx` | Album search box (editor, merge); the API's `key_match` decides when "Create" is hidden |
 | `app/components/song.tsx` | `Song` row component (memoized; data-only comparison) |
 | `app/components/navbar.tsx` + `nav-links.tsx` | Top nav; dims links not supported offline |
 | `app/components/offline-guard.tsx` | "you're offline" pane for non-supported routes |

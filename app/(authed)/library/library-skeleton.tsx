@@ -21,7 +21,7 @@ function SongRowSkeleton({ wide }: { wide?: boolean }) {
 export default function Loading() {
     return (
         <div className={`${skeletonClass()} p-4`}>
-            <div className="pr-7">
+            <div className="pr-1 md:pr-2">
                 {/* toolbar: sticky only from md up, like the real one */}
                 <div className="md:sticky md:top-11 md:z-40 md:-mx-6 md:px-6 md:bg-[var(--background)]/90 md:border-b border-gray-100 dark:border-gray-800 md:pt-2">
                     <div className="flex flex-wrap gap-3 items-center mb-2 py-2">
@@ -38,7 +38,7 @@ export default function Loading() {
                 {/* letter divider */}
                 <div className={`h-4 w-4 rounded mb-1 ml-1 ${bone}`} />
 
-                <div className="flex flex-col md:grid md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 md:gap-6">
+                <div className="flex flex-col md:grid md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 md:gap-2">
                     {Array.from({ length: ROWS }).map((_, i) => (
                         <SongRowSkeleton key={i} wide={i % 3 === 0} />
                     ))}

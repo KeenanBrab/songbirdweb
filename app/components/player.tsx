@@ -2035,6 +2035,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         return () => { document.body.style.overflow = '' }
     }, [showExpanded])
 
+    const pathname = usePathname()
+    const isEditorPage = /^\/songs\/[^/]+\/edit/.test(pathname)
+
+    // The editor page draws no bar, so coming back from it makes a new element to watch.
     useEffect(() => {
         const el = playerBarRef.current
         if (!el) {
@@ -2047,14 +2051,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         })
         ro.observe(el)
         return () => { ro.disconnect(); document.documentElement.style.setProperty('--player-bar-h', '0px') }
-    }, [!!current])
+    }, [!!current, isEditorPage])
 
     const p = current?.properties
     const hasQueue = queue.length > 1
     const activeClass = 'text-sky-500'
     const idleClass = 'text-gray-400 hover:text-sky-500 transition-colors'
-    const pathname = usePathname()
-    const isEditorPage = /^\/songs\/[^/]+\/edit/.test(pathname)
 
     async function handleSyncLoad() {
         if (!syncPrompt) return

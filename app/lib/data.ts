@@ -1322,6 +1322,8 @@ export interface AlbumResult extends AlbumSummary {
 export interface AlbumSearchPage {
   items: AlbumResult[]
   has_more: boolean
+  /** Asked with the artists: the album a song tagged `q` by them would land on, however spelled. */
+  key_match?: AlbumResult | null
 }
 
 export interface CatalogSong {
@@ -1384,6 +1386,12 @@ export async function matchStoreAlbums(albums: AlbumProps[]): Promise<StoreMatch
   return res?.matches ?? []
 }
 
+/** Admins: moves an album's songs and share links onto `into` and deletes it. */
+export async function mergeAlbum(albumId: string, into: string): Promise<void> {
+  const result = await fetchData<{ survivor_id: string }>({ url: `${API_V1}/admin/albums/${encodeURIComponent(albumId)}/merge`, method: 'POST', body: { into } })
+  if (!result) throw new FetchError('failed to merge albums')
+}
+
 /** Adds the album's catalog songs you don't have; returns how many. */
 export async function addAlbumToLibrary(albumId: string): Promise<number> {
   const res = await fetchData<{ added: number }>({ url: `${API_V1}/albums/${encodeURIComponent(albumId)}/library`, method: 'POST' })
@@ -1391,8 +1399,12 @@ export async function addAlbumToLibrary(albumId: string): Promise<number> {
 }
 
 /** Albums the caller can see whose name or artist contains `q`, by name. */
-export async function searchAlbums(q: string, limit = 10, offset = 0, signal?: AbortSignal): Promise<AlbumSearchPage> {
+export async function searchAlbums(q: string, limit = 10, offset = 0, signal?: AbortSignal, artists?: { album: string; track: string }): Promise<AlbumSearchPage> {
   const qs = new URLSearchParams({ q, limit: String(limit), offset: String(offset) })
+  if (artists) {
+    qs.set('album_artist', artists.album)
+    qs.set('track_artist', artists.track)
+  }
   return await fetchData<AlbumSearchPage>({ url: `${API_V1}/albums?${qs}`, method: 'GET', signal }) ?? { items: [], has_more: false }
 }
 
