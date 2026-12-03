@@ -467,7 +467,7 @@ test.describe('download page', () => {
             if (album.track_count) await expect(result.getByTestId('album-total')).toHaveText(songs)
             else await expect(result.getByTestId('album-total')).toHaveCount(0)
             // iTunes follows.
-            await expect(page.getByRole('button', { name: `search iTunes for "${album.name}" →` })).toBeVisible()
+            await expect(page.getByRole('button', { name: `search iTunes for "${album.name}"` })).toBeVisible()
 
             await result.click()
             await expect(page).toHaveURL(new RegExp(`album=${album.id}`))
@@ -475,7 +475,7 @@ test.describe('download page', () => {
             await expect(catalog).toBeVisible()
             await expect(catalog.getByTestId('song-card').first()).toBeVisible()
             // Merging albums is the admin's.
-            await expect(catalog.getByTestId('album-merge')).toHaveCount(0)
+            await expect(catalog.getByTestId('album-menu')).toHaveCount(0)
             await catalog.getByTestId('album-add-to-library').click()
             await expect(catalog.getByTestId('album-add-to-library')).toHaveCount(0)
             const full = album.track_count && album.track_count <= onAlbum

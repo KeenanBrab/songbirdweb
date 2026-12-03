@@ -88,7 +88,7 @@ The Dockerfile uses the Next.js standalone output and runs as a non-root user on
 
 **Albums**: Download → by album lists the albums on songbird and then iTunes' albums, each with two count lines ("11 songs", then "2 in your library · 9 on songbird"; the total is left out when unknown); the album page header uses the same lines. Spellings of one album ("Rumours", "RUMOURS.", "The Album - EP") land on one album: the API decides, and the editor's album box offers the existing album instead of "Create" for such a spelling.
 
-**Admin**: `/admin` is accessible only to users with `role=admin`. It lists all users and allows changing roles, toggling active status, and deleting accounts. On an album page an admin can "merge into…" another album: its songs and share links move there, it is deleted, and its old address opens the survivor.
+**Admin**: `/admin` is accessible only to users with `role=admin`. It lists all users and allows changing roles, toggling active status, and deleting accounts. On an album page an admin can pick "Merge into…" from ⋮ to merge it into another album: its songs and share links move there, it is deleted, and its old address opens the survivor.
 
 ## Release order
 

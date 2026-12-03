@@ -4,6 +4,7 @@ import { useQuery, keepPreviousData } from '@tanstack/react-query'
 import { FaLock } from 'react-icons/fa'
 import { searchAlbums, type AlbumResult } from '../lib/data'
 import AlbumRow from './album-row'
+import { buttonClass } from './button'
 import { nextLimit, SERVER_MAX, SHOW_MORE_STEP } from '../lib/show-more'
 
 /**
@@ -64,7 +65,7 @@ export function ShowMore({ onClick, loading }: { onClick: () => void; loading?: 
             data-testid="show-more"
             onClick={onClick}
             disabled={loading}
-            className="text-xs text-sky-500 hover:text-sky-400 disabled:opacity-50 px-1 pt-2"
+            className={`${buttonClass()} mt-2`}
         >
             {loading ? 'loading…' : 'show more'}
         </button>

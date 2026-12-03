@@ -176,6 +176,8 @@ test.describe('mobile responsive behaviors', () => {
     expect(count.y).toBeGreaterThanOrEqual(artist.y + artist.height)
     expect(count.height).toBeLessThan(30)
     expect(count.x + count.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+    const actions = (await header.getByTestId('album-actions').boundingBox())!
+    expect(actions.x + actions.width).toBeLessThanOrEqual(page.viewportSize()!.width)
   })
 
   test('album search: the counts of both lists fit the screen', async ({ page }) => {
@@ -199,7 +201,7 @@ test.describe('mobile responsive behaviors', () => {
     for (const row of [server, page.getByTestId('itunes-results').getByRole('button').filter({ hasText: 'Phone Album' })]) {
       if (row !== server) {
         await search('phone album')
-        await page.getByRole('button', { name: 'search iTunes for "phone album" →' }).click()
+        await page.getByRole('button', { name: 'search iTunes for "phone album"' }).click()
       }
       const count = row.getByTestId('album-count')
       await expect(count).toBeVisible({ timeout: 10000 })

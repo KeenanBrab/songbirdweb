@@ -33,7 +33,7 @@ const itemClass = 'whitespace-nowrap block w-full text-left px-3 py-2 text-sm ho
  * right-click or long-press. `songs` is null while a playlist's songs load.
  * Above the pop-ups (z-80), like the song menu.
  */
-export default function CollectionMenu({ pos, onClose, songs, source, share, before = [], after = [] }: {
+export default function CollectionMenu({ pos, onClose, songs, source, share, before = [], after = [], only }: {
     pos: MenuPos
     onClose: () => void
     songs: CollectionSong[] | null
@@ -42,8 +42,11 @@ export default function CollectionMenu({ pos, onClose, songs, source, share, bef
     share?: { kind: ShareCollectionKind; id: string }
     before?: MenuItem[]
     after?: MenuItem[]
+    /** These items and no others, where the collection's own don't apply. */
+    only?: MenuItem[]
 }) {
-    const items = [...before, ...useCollectionItems(songs, source, share), ...after]
+    const own = useCollectionItems(songs, source, share)
+    const items = only ?? [...before, ...own, ...after]
     const [openChild, setOpenChild] = useState<string | null>(null)
     const ref = useRef<HTMLDivElement>(null)
     const [place, setPlace] = useState({ top: pos.y + 4, left: Math.max(4, Math.min(pos.x, window.innerWidth - MENU_W - 4)) })

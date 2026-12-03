@@ -169,7 +169,8 @@ test.describe('admin page', () => {
             songs.push(a.uuid, b.uuid)
 
             await page.goto(`${routes.downloadAlbum}?album=${a.albumId}`)
-            await page.getByTestId('album-merge').click()
+            await page.getByTestId('album-menu').click()
+            await page.getByTestId('collection-menu').getByRole('button', { name: 'Merge into…' }).click()
             const box = page.getByTestId('album-merge-picker')
             await box.getByRole('combobox').fill(kept)
             await expect(box.getByRole('option')).toHaveCount(1)

@@ -11,6 +11,7 @@ import { queryKeys } from '../lib/query-keys'
 import { usePlayer } from './player'
 import Song from './song'
 import ServerAlbums, { ShowMore } from './server-albums'
+import { buttonClass } from './button'
 import { SERVER_MAX, canShowMore, nextLimit } from '../lib/show-more'
 
 const INSTANT_SONGS = 6
@@ -228,9 +229,9 @@ export default function Search() {
                         <button
                             type="button"
                             onClick={searchItunes}
-                            className="text-xs text-sky-500 hover:text-sky-400 px-1 pt-2 text-left"
+                            className={`${buttonClass()} mt-2 max-w-full truncate`}
                         >
-                            {`search iTunes for "${text.trim()}" →`}
+                            {`search iTunes for "${text.trim()}"`}
                         </button>
                     )}
                 </div>
@@ -241,9 +242,9 @@ export default function Search() {
                     <button
                         type="button"
                         onClick={searchItunes}
-                        className="text-xs text-sky-500 hover:text-sky-400 px-1 pt-2 text-left block"
+                        className={`${buttonClass()} mt-2 max-w-full truncate block`}
                     >
-                        {`search iTunes for "${text.trim()}" →`}
+                        {`search iTunes for "${text.trim()}"`}
                     </button>
                 </div>
             ) : null)}
@@ -255,9 +256,9 @@ export default function Search() {
                         <button
                             type="button"
                             onClick={searchItunes}
-                            className="text-xs text-sky-500 hover:text-sky-400 px-1 pt-2 text-left block"
+                            className={`${buttonClass()} mt-2 max-w-full truncate block`}
                         >
-                            {`search iTunes for "${text.trim()}" →`}
+                            {`search iTunes for "${text.trim()}"`}
                         </button>
                     )}
                 </div>
