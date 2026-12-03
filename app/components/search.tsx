@@ -222,18 +222,20 @@ export default function Search() {
                             />
                         ))}
                     </div>
-                    {debounceSettled && canShowMore(internalResults.length, indexLimit, SERVER_MAX) && (
-                        <ShowMore loading={indexFetching} onClick={() => setMore({ query: debouncedText, limit: nextLimit(indexLimit, SERVER_MAX) })} />
-                    )}
-                    {!itunesVisible && (
-                        <button
-                            type="button"
-                            onClick={searchItunes}
-                            className={`${buttonClass()} mt-2 max-w-full truncate`}
-                        >
-                            {`search iTunes for "${text.trim()}"`}
-                        </button>
-                    )}
+                    <div className="flex flex-wrap items-start gap-x-2">
+                        {debounceSettled && canShowMore(internalResults.length, indexLimit, SERVER_MAX) && (
+                            <ShowMore loading={indexFetching} onClick={() => setMore({ query: debouncedText, limit: nextLimit(indexLimit, SERVER_MAX) })} />
+                        )}
+                        {!itunesVisible && (
+                            <button
+                                type="button"
+                                onClick={searchItunes}
+                                className={`${buttonClass()} mt-2 max-w-full truncate`}
+                            >
+                                {`search iTunes for "${text.trim()}"`}
+                            </button>
+                        )}
+                    </div>
                 </div>
             ) : !itunesVisible && debounceSettled && !indexFetching ? (
                 <div className="px-2 pb-3">
