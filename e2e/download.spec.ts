@@ -461,10 +461,12 @@ test.describe('download page', () => {
             await page.getByTestId('download-search').fill(album.name)
             const result = page.locator(`[data-server-album="${album.id}"]`)
             await expect(result).toBeVisible({ timeout: 10000 })
-            const total = Math.max(album.track_count ?? 0, onAlbum)
+            // The album routes also report the count a plain album's tags agree on.
+            const known: number | null = (await (await api.get(`${API_V1}/albums/${album.id}`)).json()).album.track_count
+            const total = Math.max(known ?? 0, onAlbum)
             const songs = `${total} ${total === 1 ? 'song' : 'songs'}`
             await expect(result.getByTestId('album-count')).toHaveText(`${onAlbum} on songbird`)
-            if (album.track_count) await expect(result.getByTestId('album-total')).toHaveText(songs)
+            if (known) await expect(result.getByTestId('album-total')).toHaveText(songs)
             else await expect(result.getByTestId('album-total')).toHaveCount(0)
             // iTunes follows.
             await expect(page.getByRole('button', { name: `search iTunes for "${album.name}"` })).toBeVisible()
@@ -478,7 +480,7 @@ test.describe('download page', () => {
             await expect(catalog.getByTestId('album-menu')).toHaveCount(0)
             await catalog.getByTestId('album-add-to-library').click()
             await expect(catalog.getByTestId('album-add-to-library')).toHaveCount(0)
-            const full = album.track_count && album.track_count <= onAlbum
+            const full = known && known <= onAlbum
             const added = full ? '✓ all in your library' : `${onAlbum} in your library · ${onAlbum} on songbird`
             await expect(catalog.getByTestId('album-count')).toHaveText(added, { timeout: 10000 })
             const after = await (await api.get(`${API_V1}/songs/library`)).json()
