@@ -13,6 +13,8 @@ interface Props {
     onPick: (choice: AlbumChoice, shown: { name: string; artist: string }) => void
     /** The album artist a new album gets: '' lets the server use the track artist. */
     newAlbumArtist: string
+    /** Offer only albums that exist, leaving this one out (the merge target). */
+    existingOnly?: { except: string }
 }
 
 /**
@@ -20,7 +22,7 @@ interface Props {
  * Typing alone changes nothing; only a pick does, so a song can't land on a
  * near-duplicate album by a typo.
  */
-export default function AlbumPicker({ name, onPick, newAlbumArtist }: Props) {
+export default function AlbumPicker({ name, onPick, newAlbumArtist, existingOnly }: Props) {
     const [query, setQuery] = useState(name)
     const [open, setOpen] = useState(false)
     const [results, setResults] = useState<AlbumResult[]>([])
@@ -49,14 +51,14 @@ export default function AlbumPicker({ name, onPick, newAlbumArtist }: Props) {
     const typed = query.trim()
     const exact = results.some(r => r.name.toLowerCase() === typed.toLowerCase())
     const options: { key: string; label: string; sub?: string; locked?: boolean; pick: () => void }[] = [
-        ...results.map(r => ({
+        ...results.filter(r => r.id !== existingOnly?.except).map(r => ({
             key: r.id,
             label: r.name,
             sub: albumDetail(r),
             locked: r.private,
             pick: () => onPick({ id: r.id }, { name: r.name, artist: r.artist }),
         })),
-        ...(typed && !exact ? [{
+        ...(typed && !exact && !existingOnly ? [{
             key: 'create',
             label: `Create '${typed}'`,
             pick: () => onPick({ name: typed, artist: newAlbumArtist }, { name: typed, artist: newAlbumArtist }),

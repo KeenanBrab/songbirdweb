@@ -1,6 +1,6 @@
 import { routes } from './routes'
 import { test, expect } from './fixtures/test'
-import { USERNAME, PASSWORD, login, ignoreError } from './helpers'
+import { USERNAME, PASSWORD, API_V1, apiLogin, importTaggedSong, login, ignoreError, uniq } from './helpers'
 
 
 test.describe('admin page', () => {
@@ -154,5 +154,39 @@ test.describe('admin page', () => {
         await page.goto(routes.admin)
         await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {})
         expect(errors, `Console errors: ${errors.join('\n')}`).toHaveLength(0)
+    })
+
+    // ── Albums ──
+
+    test('merges an album into another from its page, and the old address opens the survivor', async ({ page }) => {
+        const api = await apiLogin()
+        const away = uniq('e2e-away')
+        const kept = uniq('e2e-kept')
+        const songs: string[] = []
+        try {
+            const a = await importTaggedSong(api, { title: `${away} one`, artist: 'Merge Band', album: away })
+            const b = await importTaggedSong(api, { title: `${kept} one`, artist: 'Merge Band', album: kept })
+            songs.push(a.uuid, b.uuid)
+
+            await page.goto(`${routes.downloadAlbum}?album=${a.albumId}`)
+            await page.getByTestId('album-merge').click()
+            const box = page.getByTestId('album-merge-picker')
+            await box.getByRole('combobox').fill(kept)
+            await expect(box.getByRole('option')).toHaveCount(1)
+            let asked = ''
+            page.once('dialog', dialog => { asked = dialog.message(); dialog.accept() })
+            await box.getByRole('option').click()
+
+            await expect(page).toHaveURL(new RegExp(`album=${b.albumId}`), { timeout: 10000 })
+            expect(asked).toBe(`Merge '${away}' into '${kept}'? Songs and share links move to '${kept}'. This can't be undone.`)
+            await expect(page.getByTestId('album-catalog').getByTestId('album-count')).toContainText('2 songs', { timeout: 10000 })
+
+            await page.goto(`${routes.downloadAlbum}?album=${a.albumId}`)
+            await expect(page).toHaveURL(new RegExp(`album=${b.albumId}`), { timeout: 10000 })
+            await expect(page.getByTestId('album-catalog').getByRole('heading', { name: kept })).toBeVisible()
+        } finally {
+            if (songs.length) await api.delete(`${API_V1}/library/bulk`, { data: { song_ids: songs } })
+            await api.dispose()
+        }
     })
 })

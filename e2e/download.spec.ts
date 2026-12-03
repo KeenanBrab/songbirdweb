@@ -473,6 +473,8 @@ test.describe('download page', () => {
             const catalog = page.getByTestId('album-catalog')
             await expect(catalog).toBeVisible()
             await expect(catalog.getByTestId('song-card').first()).toBeVisible()
+            // Merging albums is the admin's.
+            await expect(catalog.getByTestId('album-merge')).toHaveCount(0)
             await catalog.getByTestId('album-add-to-library').click()
             await expect(catalog.getByTestId('album-add-to-library')).toHaveCount(0)
             await expect(catalog.getByTestId('album-count')).toContainText(`in library`, { timeout: 10000 })

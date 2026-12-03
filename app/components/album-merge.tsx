@@ -1,0 +1,55 @@
+'use client'
+import { useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { mergeAlbum, type AlbumResult } from '../lib/data'
+import { queryKeys } from '../lib/query-keys'
+import { routes } from '../lib/routes'
+import AlbumPicker from './album-picker'
+import { useToast } from './toast'
+
+/** The admin's "merge into…": pick the album that survives, confirm, and go there. */
+export default function AlbumMerge({ album }: { album: AlbumResult }) {
+    const [picking, setPicking] = useState(false)
+    const router = useRouter()
+    const queryClient = useQueryClient()
+    const { showToast } = useToast()
+
+    const merge = useMutation({
+        mutationFn: (into: string) => mergeAlbum(album.id, into),
+        onSuccess: (_, into) => {
+            setPicking(false)
+            router.replace(`${routes.downloadAlbum}?album=${encodeURIComponent(into)}`)
+            for (const queryKey of [['album-catalog', into], ['album-missing', into], ['album-server-search'], ['album-store-match'], queryKeys.library, queryKeys.librarySongs]) {
+                queryClient.invalidateQueries({ queryKey })
+            }
+            showToast('albums merged')
+        },
+        onError: () => showToast("couldn't merge the albums"),
+    })
+
+    if (!picking) {
+        return (
+            <button type="button" data-testid="album-merge" onClick={() => setPicking(true)} className="text-xs text-gray-400 hover:text-sky-500 pb-1">
+                merge into…
+            </button>
+        )
+    }
+
+    return (
+        <div data-testid="album-merge-picker" className="max-w-sm pb-2">
+            <AlbumPicker
+                name=""
+                newAlbumArtist=""
+                existingOnly={{ except: album.id }}
+                onPick={(choice, into) => {
+                    if (!('id' in choice)) return
+                    if (confirm(`Merge '${album.name}' into '${into.name}'? Songs and share links move to '${into.name}'. This can't be undone.`)) merge.mutate(choice.id)
+                }}
+            />
+            <button type="button" onClick={() => setPicking(false)} disabled={merge.isPending} className="text-xs text-gray-400 hover:text-sky-500 pt-1">
+                {merge.isPending ? 'merging…' : 'cancel'}
+            </button>
+        </div>
+    )
+}

@@ -1,5 +1,6 @@
 'use client'
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { FaPlay } from 'react-icons/fa'
 import { useStartSong } from './use-start-song'
@@ -8,6 +9,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { addAlbumToLibrary, fetchAlbum, fetchMissingTracks, toPlayableSong, type CatalogSong, type DownloadedSong } from '../lib/data'
 import { mergeAlbumTracks, songSearchText } from '../lib/album-tracks'
 import AlbumRow from './album-row'
+import AlbumMerge from './album-merge'
+import { useUser } from '../lib/user-context'
 import { queryKeys } from '../lib/query-keys'
 import { routes } from '../lib/routes'
 import { useToast } from './toast'
@@ -37,6 +40,9 @@ export default function AlbumCatalog({ albumId, itunesId }: { albumId: string; i
     const { showToast } = useToast()
     const { play } = usePlayer()
     const startSong = useStartSong()
+    const router = useRouter()
+    const searchParams = useSearchParams()
+    const { isAdmin } = useUser()
     const key = ['album-catalog', albumId]
 
     const { data, error, refetch, isLoading } = useQuery({
@@ -44,6 +50,17 @@ export default function AlbumCatalog({ albumId, itunesId }: { albumId: string; i
         queryFn: () => fetchAlbum(albumId),
         retry: false,
     })
+
+    // An id from before a merge answers with the survivor: the address follows,
+    // so a refresh opens it directly.
+    const survivor = data && data.album.id !== albumId ? data.album.id : null
+    useEffect(() => {
+        if (!survivor) return
+        queryClient.setQueryData(['album-catalog', survivor], data)
+        const params = new URLSearchParams(searchParams)
+        params.set('album', survivor)
+        router.replace(`${routes.downloadAlbum}?${params.toString()}`, { scroll: false })
+    }, [survivor, data, queryClient, router, searchParams])
 
     const add = useMutation({
         mutationFn: () => addAlbumToLibrary(albumId),
@@ -148,6 +165,7 @@ export default function AlbumCatalog({ albumId, itunesId }: { albumId: string; i
                     </>
                 )}
             </p>
+            {isAdmin && <AlbumMerge key={data.album.id} album={data.album} />}
             <SongsSelector songs={tracks} label="Tracks" trackList source={source} />
         </section>
     )

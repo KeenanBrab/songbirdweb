@@ -1384,6 +1384,12 @@ export async function matchStoreAlbums(albums: AlbumProps[]): Promise<StoreMatch
   return res?.matches ?? []
 }
 
+/** Admins: moves an album's songs and share links onto `into` and deletes it. */
+export async function mergeAlbum(albumId: string, into: string): Promise<void> {
+  const result = await fetchData<{ survivor_id: string }>({ url: `${API_V1}/admin/albums/${encodeURIComponent(albumId)}/merge`, method: 'POST', body: { into } })
+  if (!result) throw new FetchError('failed to merge albums')
+}
+
 /** Adds the album's catalog songs you don't have; returns how many. */
 export async function addAlbumToLibrary(albumId: string): Promise<number> {
   const res = await fetchData<{ added: number }>({ url: `${API_V1}/albums/${encodeURIComponent(albumId)}/library`, method: 'POST' })
