@@ -13,6 +13,7 @@ import {
 } from 'react-icons/fa'
 import { routes } from '../../lib/routes'
 import ConfirmDialog from '../../components/confirm-dialog'
+import { useIsDesktop } from '../../lib/use-is-desktop'
 import SongPickerModal, { PickerSong } from '../../components/song-picker-modal'
 import CollectionSongRow, { COLLECTION_ROW_H } from '../../components/collection-song-row'
 import CollectionMenu, { CollectionHeaderActions, CardMenuButton, useCardMenu, type MenuPos } from '../../components/collection-menu'
@@ -109,6 +110,7 @@ export default function PlaylistsView({
     const [renameIcon, setRenameIcon] = useState('music')
 
     // card / header menu; songs is null while they load
+    const isDesktop = useIsDesktop()
     const [deleting, setDeleting] = useState<{ playlist: Playlist, open: boolean } | null>(null)
     const [menu, setMenu] = useState<{ pl: Playlist; pos: MenuPos; songs: PlaylistSong[] | null; header: boolean } | null>(null)
 
@@ -310,44 +312,64 @@ export default function PlaylistsView({
                 <p className="text-gray-400 text-sm py-4">no playlists yet</p>
             )}
 
-            {/* grid */}
-            <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-1">
+            {/* Laid out as the albums view is: rows on a phone, tiles on a desktop. */}
+            <div className={isDesktop ? 'grid grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 2xl:grid-cols-9 gap-2' : 'flex flex-col'}>
                 {playlists.map(pl => {
                     const isActive = playContext?.id === pl.id
                     const isThisPlaying = isActive && isPlaying
-                    return (
+                    const loading = loadingId === pl.id
+                    const icon = (size: number) => loading
+                        ? <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                        : <PlaylistIcon pl={pl} size={size} />
+                    const playCard = async (e: React.MouseEvent) => {
+                        e.stopPropagation()
+                        const songs = await fetchPlaylistSongs(pl.id)
+                        toggleOrPlay(songs, pl)
+                    }
+                    const count = `${pl.song_count} ${pl.song_count === 1 ? 'song' : 'songs'}`
+                    return isDesktop ? (
                         <CardButton
                             key={pl.id}
                             onOpen={() => openModal(pl)}
                             onMenu={pos => openMenu(pl, pos)}
-                            className="group flex flex-col gap-2 rounded-lg p-2 text-left transition-colors hover:bg-gray-100 dark:hover:bg-gray-900 select-none"
+                            className="group flex flex-col gap-2 rounded-lg p-2 text-left transition-colors hover:bg-gray-100 dark:hover:bg-gray-900 w-full select-none"
                         >
-                            <div className={`relative w-full aspect-square rounded-lg flex items-center justify-center ${plBg(pl.id)} ${loadingId === pl.id ? 'opacity-60' : ''}`}>
-                                {loadingId === pl.id
-                                    ? <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                                    : <PlaylistIcon pl={pl} size={32} />
-                                }
+                            <div className={`relative w-full aspect-square rounded-lg flex items-center justify-center ${plBg(pl.id)} ${loading ? 'opacity-60' : ''}`}>
+                                {icon(32)}
                                 <div data-testid="playlist-card-play" className={`absolute inset-0 flex items-center justify-center transition-opacity rounded-lg ${isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
-                                    <div
-                                        role="button"
-                                        onClick={async e => {
-                                            e.stopPropagation()
-                                            const songs = await fetchPlaylistSongs(pl.id)
-                                            toggleOrPlay(songs, pl)
-                                        }}
-                                        className="bg-black/40 rounded-full p-3 cursor-pointer"
-                                    >
+                                    <div role="button" onClick={playCard} className="bg-black/40 rounded-full p-3 cursor-pointer">
                                         {isThisPlaying ? <FaPause size={16} className="text-white" /> : <FaPlay size={16} className="text-white ml-0.5" />}
                                     </div>
                                 </div>
                             </div>
                             <div className="flex items-start gap-1">
                                 <div className="flex flex-col min-w-0 flex-1">
-                                    <p className={`text-sm font-medium truncate${isActive ? ' text-sky-500' : ''}`}>{pl.name}</p>
-                                    <p className="text-xs text-gray-400">{pl.song_count} songs</p>
+                                    <span className={`text-sm font-medium truncate${isActive ? ' text-sky-500' : ''}`}>{pl.name}</span>
+                                    <span className="text-xs text-gray-400">{count}</span>
                                 </div>
                                 <CardMenuButton onMenu={pos => openMenu(pl, pos)} />
                             </div>
+                        </CardButton>
+                    ) : (
+                        <CardButton
+                            key={pl.id}
+                            onOpen={() => openModal(pl)}
+                            onMenu={pos => openMenu(pl, pos)}
+                            className="flex items-center gap-3 w-full text-left rounded-md p-3 transition-colors hover:bg-gray-100 dark:hover:bg-gray-900 select-none"
+                        >
+                            <div className={`w-12 h-12 rounded shrink-0 flex items-center justify-center ${plBg(pl.id)} ${loading ? 'opacity-60' : ''}`}>
+                                {icon(18)}
+                            </div>
+                            <div className="flex flex-col min-w-0 flex-1 gap-0.5">
+                                <span className={`text-base font-medium truncate${isActive ? ' text-sky-500' : ''}`}>{pl.name}</span>
+                                <span className="text-sm text-sky-500 truncate">{count}</span>
+                            </div>
+                            <div role="button" data-testid="playlist-card-play" onClick={playCard} className="shrink-0 mr-1 p-1">
+                                {isThisPlaying
+                                    ? <FaPause size={10} className="text-sky-500" />
+                                    : <FaPlay size={10} className="text-gray-300 dark:text-gray-600" />}
+                            </div>
+                            <CardMenuButton onMenu={pos => openMenu(pl, pos)} />
                         </CardButton>
                     )
                 })}
