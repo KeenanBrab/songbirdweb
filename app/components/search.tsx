@@ -10,6 +10,10 @@ import { useDebouncedValue } from '../lib/use-debounce'
 import { queryKeys } from '../lib/query-keys'
 import { usePlayer } from './player'
 import Song from './song'
+import ServerAlbums, { ShowMore } from './server-albums'
+import { SERVER_MAX, canShowMore, nextLimit } from '../lib/show-more'
+
+const INSTANT_SONGS = 6
 
 const MODES = ['song', 'album', 'url'] as const
 type Mode = typeof MODES[number]
@@ -33,12 +37,28 @@ export default function Search() {
 
     const [text, setText] = useState(searchParams.get('query') ?? '')
     const [mode, setMode] = useState<Mode>((searchParams.get('mode') as Mode) ?? 'song')
+    // A navigation (a link, Back, Forward) brings its own words and mode. An
+    // iTunes album lookup carries an id as its query, so the box keeps the words.
+    const [seenPath, setSeenPath] = useState(pathname)
+    if (pathname !== seenPath) {
+        setSeenPath(pathname)
+        if (!searchParams.get('lookup')) {
+            const q = searchParams.get('query') ?? ''
+            if (q !== text.trim()) setText(q)
+            const routed = MODES.find(m => MODE_ROUTES[m] === pathname)
+            setMode(routed ?? (searchParams.get('mode') as Mode) ?? 'song')
+        }
+    }
     const debouncedText = useDebouncedValue(text, 300)
     const { playNow, current } = usePlayer()
 
+    // "Show more" belongs to the query it was pressed on, so a new query starts
+    // at the small limit without first asking for the old one.
+    const [more, setMore] = useState({ query: '', limit: INSTANT_SONGS })
+    const indexLimit = more.query === debouncedText ? more.limit : INSTANT_SONGS
     const { data: indexResults = [], isFetching: indexFetching } = useQuery({
-        queryKey: ['index-search', debouncedText],
-        queryFn: () => fetchPropertiesFromIndex(debouncedText),
+        queryKey: ['index-search', debouncedText, indexLimit],
+        queryFn: () => fetchPropertiesFromIndex(debouncedText, indexLimit),
         enabled: mode === 'song' && debouncedText.trim().length >= 1,
         placeholderData: keepPreviousData,
         retry: false,
@@ -52,7 +72,23 @@ export default function Search() {
 
     const showResults = mode === 'song' && text.trim().length >= 1
     const debounceSettled = text.trim() === debouncedText.trim()
-    const internalResults: DownloadedSong[] = showResults ? (indexResults ?? []).slice(0, 6) : []
+    const internalResults: DownloadedSong[] = showResults ? (indexResults ?? []) : []
+    const openAlbumId = searchParams.get('album')
+    const showAlbums = mode === 'album' && text.trim().length >= 1 && !openAlbumId
+
+    function searchItunes() {
+        inputRef.current?.form?.requestSubmit()
+    }
+
+    function openServerAlbum(albumId: string) {
+        const params = new URLSearchParams(searchParams)
+        params.delete('limit')
+        params.set('mode', 'album')
+        params.set('query', text.trim())
+        params.delete('itunes')
+        params.set('album', albumId)
+        router.push(`${routes.downloadAlbum}?${params.toString()}`)
+    }
 
     const itunesVisible = pathname !== routes.download
 
@@ -60,6 +96,9 @@ export default function Search() {
         e.preventDefault()
         const params = new URLSearchParams(searchParams)
         params.delete('lookup')
+        params.delete('album')
+        params.delete('itunes')
+        params.delete('limit')
         if (text.trim()) {
             params.set('query', text.trim())
             params.set('mode', mode)
@@ -70,12 +109,19 @@ export default function Search() {
         router.push(`${modeRoute(mode)}?${params.toString()}`)
     }
 
+    // Cleared text must not flash the old rows; stale, so the same words search again.
+    function emptyInstantResults() {
+        queryClient.setQueryData(['index-search', debouncedText, indexLimit], [], { updatedAt: 0 })
+    }
+
     function handleChange(v: string) {
         setText(v)
         if (!v) {
-            queryClient.setQueryData(['index-search', debouncedText], [])
+            emptyInstantResults()
         }
         const params = new URLSearchParams(searchParams)
+        params.delete('album')
+        params.delete('itunes')
         if (v.trim()) {
             params.set('query', v.trim())
         } else {
@@ -92,11 +138,13 @@ export default function Search() {
     function handleModeChange(m: Mode) {
         setMode(m)
         setText('')
-        queryClient.setQueryData(['index-search', debouncedText], [])
+        emptyInstantResults()
         const params = new URLSearchParams(searchParams)
         params.delete('query')
         params.delete('lookup')
         params.delete('limit')
+        params.delete('album')
+        params.delete('itunes')
         params.set('mode', m)
         router.replace(`${modeRoute(m)}?${params.toString()}`)
     }
@@ -158,7 +206,7 @@ export default function Search() {
             </form>
             {showResults && (internalResults.length > 0 ? (
                 <div data-testid="instant-results" className="px-2 pb-3">
-                    <p className="text-gray-400 text-sm pb-2">{"In Songbird's Library"}</p>
+                    <p className="text-gray-400 text-sm pb-2">{"On Songbird"}</p>
                     <div className={isDesktop ? "grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-6" : "flex flex-col"}>
                         {internalResults.map(song => (
                             <Song
@@ -173,28 +221,47 @@ export default function Search() {
                             />
                         ))}
                     </div>
+                    {debounceSettled && canShowMore(internalResults.length, indexLimit, SERVER_MAX) && (
+                        <ShowMore loading={indexFetching} onClick={() => setMore({ query: debouncedText, limit: nextLimit(indexLimit, SERVER_MAX) })} />
+                    )}
                     {!itunesVisible && (
                         <button
                             type="button"
-                            onClick={() => { const el = inputRef.current; if (el) { el.form?.requestSubmit() } }}
+                            onClick={searchItunes}
                             className="text-xs text-sky-500 hover:text-sky-400 px-1 pt-2 text-left"
                         >
-                            {`also search iTunes for "${text.trim()}" →`}
+                            {`search iTunes for "${text.trim()}" →`}
                         </button>
                     )}
                 </div>
             ) : !itunesVisible && debounceSettled && !indexFetching ? (
-                <p className="text-gray-400 text-sm px-2 py-3">
-                    {"no matches in library · "}
+                <div className="px-2 pb-3">
+                    <p className="text-gray-400 text-sm pb-2">{"On Songbird"}</p>
+                    <p className="text-gray-400 text-sm pb-2">no songs on songbird yet</p>
                     <button
                         type="button"
-                        onClick={() => { const el = inputRef.current; if (el) { el.form?.requestSubmit() } }}
-                        className="text-sky-500 hover:text-sky-400"
+                        onClick={searchItunes}
+                        className="text-xs text-sky-500 hover:text-sky-400 px-1 pt-2 text-left block"
                     >
                         {`search iTunes for "${text.trim()}" →`}
                     </button>
-                </p>
+                </div>
             ) : null)}
+            {showAlbums && (
+                <div data-testid="album-results" className="px-2 pb-3">
+                    <p className="text-gray-400 text-sm pb-2">{"On Songbird"}</p>
+                    <ServerAlbums query={debouncedText} onOpen={a => openServerAlbum(a.id)} />
+                    {!itunesVisible && debounceSettled && (
+                        <button
+                            type="button"
+                            onClick={searchItunes}
+                            className="text-xs text-sky-500 hover:text-sky-400 px-1 pt-2 text-left block"
+                        >
+                            {`search iTunes for "${text.trim()}" →`}
+                        </button>
+                    )}
+                </div>
+            )}
         </>
     )
 }

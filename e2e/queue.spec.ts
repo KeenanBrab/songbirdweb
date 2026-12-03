@@ -556,4 +556,284 @@ test.describe('player queue', () => {
         await page.unroute('**/v1/**')
         await expect(page.getByTestId('offline-banner')).toHaveCount(0, { timeout: 15000 })
     })
+
+    // Play last from a row menu and from the bulk toolbar: the queue view and
+    // the saved queue both end with the songs, in the library's order, and a
+    // song already queued moves to the end.
+    test('"Play last" from a row menu and the bulk toolbar', async ({ page }) => {
+        const lib = new LibraryPage(page)
+        const player = new PlayerBar(page)
+        const api = await apiLoginAs(QUEUE_USERNAME, QUEUE_PASSWORD)
+        try {
+            await page.goto(routes.library)
+            await lib.waitForSongs()
+            const ids = await libraryIds(page)
+            test.skip(ids.length < 4, 'need at least 4 library songs')
+            const [a, b, c, d] = ids
+            await api.put(`${API_V1}/player/state`, {
+                data: { shuffle: false, repeat: 'off', queue: [a, b], queue_index: 0, current_song_uuid: a },
+            })
+            await page.reload()
+            await lib.waitForSongs()
+            await player.waitForBar(10000)
+
+            const card = page.locator(`[data-song-id="${d}"]`).first()
+            await card.hover()
+            await lib.kebab(card).click()
+            await lib.kebabMenu().getByRole('button', { name: 'Play last' }).click()
+            await expect(lib.kebabMenu()).not.toBeVisible({ timeout: 3000 })
+
+            // Picked c then b, against the library's order: the queue keeps the picks' order.
+            await lib.enterSelectMode()
+            await page.locator(`[data-song-id="${c}"]`).first().click()
+            await page.locator(`[data-song-id="${b}"]`).first().click()
+            await lib.bulkBar.getByRole('button', { name: 'Play last' }).click()
+            await expect(lib.bulkBar).toHaveCount(0)
+
+            const expected = [a, d, c, b]
+            await player.openQueue()
+            await expect.poll(() => player.queueSongIds(), { timeout: 5000 }).toEqual(expected)
+            await expect.poll(async () => (await (await api.get(`${API_V1}/player/state`)).json()).queue,
+                { timeout: 10000 }).toEqual(expected)
+            await player.closeQueue()
+
+            // "Play next" from the toolbar puts the selection right after the current song.
+            await lib.enterSelectMode()
+            await page.locator(`[data-song-id="${c}"]`).first().click()
+            await lib.bulkBar.getByRole('button', { name: 'Play next' }).click()
+            await player.openQueue()
+            await expect.poll(() => player.queueSongIds(), { timeout: 5000 }).toEqual([a, c, d, b])
+            await expect.poll(async () => (await (await api.get(`${API_V1}/player/state`)).json()).queue,
+                { timeout: 10000 }).toEqual([a, c, d, b])
+        } finally {
+            await api.dispose()
+        }
+    })
+
+    // Pop-up rows play the library's way: the tapped song plays now and the
+    // rest of the queue keeps its order; tapping it again pauses.
+    test('album pop-up row: tap plays it with the queue otherwise untouched, tap again pauses', async ({ page }) => {
+        const lib = new LibraryPage(page)
+        const player = new PlayerBar(page)
+        const api = await apiLoginAs(QUEUE_USERNAME, QUEUE_PASSWORD)
+        const serverQueue = async () => (await (await api.get(`${API_V1}/player/state`)).json()).queue as string[]
+        try {
+            await lib.goto()
+            await lib.waitForSongs()
+            const ids = await libraryIds(page)
+            test.skip(ids.length < 2, 'need at least 2 library songs')
+            const started = await playLibraryPaused(page)
+            await expect.poll(serverQueue, { timeout: 10000 }).toHaveLength(ids.length)
+            const before = await serverQueue()
+
+            // An album whose song is not the one playing.
+            await lib.tab('albums').click()
+            const modal = lib.albumModal()
+            const rows = modal.getByTestId('song-card')
+            const albums = lib.albums()
+            await expect(albums.first()).toBeVisible({ timeout: 10000 })
+            for (let i = 0; i < await albums.count(); i++) {
+                await albums.nth(i).click()
+                await expect(rows.first()).toBeVisible({ timeout: 3000 })
+                if ((await rows.first().getByTestId('song-track-name').textContent())!.trim() !== started) break
+                await modal.getByRole('button', { name: 'Close' }).click()
+            }
+            const row = rows.first()
+            const tapped = (await row.getAttribute('data-song-id'))!
+            const name = (await row.getByTestId('song-track-name').textContent())!.trim()
+            expect(name).not.toBe(started)
+
+            await row.click()
+            await expect.poll(() => player.getTrackName(), { timeout: 5000 }).toBe(name)
+            await expect(player.playPause).toHaveAttribute('title', 'pause')
+            await expect(row.getByTestId('row-playing')).toHaveAttribute('data-playing', 'true')
+            await expect(modal.getByTestId('row-playing')).toHaveCount(1)
+            await expect(modal.getByTestId('collection-play')).toHaveText('play all')
+            await expect.poll(async () => (await serverQueue()).filter(id => id !== tapped), { timeout: 10000 })
+                .toEqual(before.filter(id => id !== tapped))
+
+            await row.click()
+            await expect(player.playPause).toHaveAttribute('title', 'play')
+            await expect(row.getByTestId('row-playing')).toHaveAttribute('data-playing', 'false')
+        } finally {
+            await api.dispose()
+        }
+    })
+
+    test('playlist pop-up row menu: Play next lands after the playing song', async ({ page }) => {
+        const lib = new LibraryPage(page)
+        const api = await apiLoginAs(QUEUE_USERNAME, QUEUE_PASSWORD)
+        const serverState = async () => (await (await api.get(`${API_V1}/player/state`)).json()) as { queue: string[]; queue_index: number }
+        const name = `e2e-popup-${Date.now()}`
+        let playlistId: string | undefined
+        try {
+            await lib.goto()
+            await lib.waitForSongs()
+            const ids = await libraryIds(page)
+            test.skip(ids.length < 3, 'need at least 3 library songs')
+            await playLibraryPaused(page)
+            await expect.poll(async () => (await serverState()).queue.length, { timeout: 10000 }).toBe(ids.length)
+            const { queue, queue_index } = await serverState()
+            const current = queue[queue_index]
+            const target = ids.filter(id => id !== current).at(-1)!
+
+            const pl = await (await api.post(`${API_V1}/playlists`, { data: { name, icon: 'music' } })).json()
+            playlistId = pl.id
+            await api.post(`${API_V1}/playlists/${pl.id}/songs`, { data: { song_uuid: target } })
+
+            // Loaded after the playlist exists; the player comes back from the server.
+            await page.goto(routes.libraryPlaylists)
+            await page.locator('button').filter({ hasText: name }).first().click()
+            const row = page.locator(`[data-reorder-idx] [data-song-id="${target}"]`)
+            await expect(row).toBeVisible({ timeout: 5000 })
+            await lib.kebab(row).click()
+            await lib.kebabMenu().getByRole('button', { name: 'Play next' }).click()
+            await expect.poll(async () => {
+                const s = await serverState()
+                return s.queue[s.queue.indexOf(current) + 1]
+            }, { timeout: 10000 }).toBe(target)
+        } finally {
+            if (playlistId) await api.delete(`${API_V1}/playlists/${playlistId}`)
+            await api.dispose()
+        }
+    })
+
+    // The collection menus: the album card's right-click and the pop-up header ⋮
+    // queue a whole album or playlist in one go, checked in the queue view.
+    test('album and playlist card menus and header ⋮: Play next / Play last', async ({ page }) => {
+        const lib = new LibraryPage(page)
+        const player = new PlayerBar(page)
+        const api = await apiLoginAs(QUEUE_USERNAME, QUEUE_PASSWORD)
+        const serverQueue = async () => (await (await api.get(`${API_V1}/player/state`)).json()).queue as string[]
+        const name = `e2e-menus-${Date.now()}`
+        let playlistId: string | undefined
+        try {
+            const library = (await (await api.get(`${API_V1}/songs/library`)).json()) as { uuid: string; album_id?: string | null }[]
+            const withAlbum = library.find(s => s.album_id)
+            test.skip(!withAlbum || library.length < 5, 'need 5 library songs, one on an album')
+            const albumId = withAlbum!.album_id!
+
+            // The album's songs, in the order its pop-up lists them.
+            await page.goto(routes.libraryAlbums)
+            const albumCard = page.locator(`[data-album-id="${albumId}"]`).first()
+            await albumCard.click()
+            const modal = lib.albumModal()
+            await expect(modal.getByTestId('song-card').first()).toBeVisible({ timeout: 5000 })
+            const albumSongs = await modal.getByTestId('song-card').evaluateAll(els => els.map(el => el.getAttribute('data-song-id')!))
+            const others = library.map(s => s.uuid).filter(id => !albumSongs.includes(id))
+            test.skip(others.length < 4, 'need four songs off the album')
+            const [x, z, a, b] = others
+
+            const pl = await (await api.post(`${API_V1}/playlists`, { data: { name, icon: 'music' } })).json()
+            playlistId = pl.id
+            await api.post(`${API_V1}/playlists/${pl.id}/songs`, { data: { song_uuid: a } })
+            await api.post(`${API_V1}/playlists/${pl.id}/songs`, { data: { song_uuid: b } })
+            await api.put(`${API_V1}/player/state`, {
+                data: { shuffle: false, repeat: 'off', queue: [x, z], queue_index: 0, current_song_uuid: x },
+            })
+
+            const expectQueue = async (expected: string[]) => {
+                await player.openQueue()
+                await expect.poll(() => player.queueSongIds(), { timeout: 5000 }).toEqual(expected)
+                await player.closeQueue()
+                await expect.poll(serverQueue, { timeout: 10000 }).toEqual(expected)
+            }
+            const menu = page.getByTestId('collection-menu')
+
+            await page.goto(routes.libraryAlbums)
+            await player.waitForBar(10000)
+            await albumCard.click({ button: 'right' })
+            await menu.getByRole('button', { name: 'Play last' }).click()
+            await expect(menu).toHaveCount(0)
+            await expectQueue([x, z, ...albumSongs])
+
+            await page.goto(routes.libraryPlaylists)
+            const tile = page.locator('button').filter({ hasText: name }).first()
+            await tile.click({ button: 'right' })
+            await menu.getByRole('button', { name: 'Play next' }).click()
+            await expectQueue([x, a, b, z, ...albumSongs])
+
+            // Header ⋮ in the album pop-up: Play next jumps ahead of the earlier play-nexts.
+            await page.goto(routes.libraryAlbums)
+            await albumCard.click()
+            await modal.getByTestId('collection-menu-button').click()
+            await menu.getByRole('button', { name: 'Play next' }).click()
+            await modal.getByRole('button', { name: 'Close' }).click()
+            await expectQueue([x, ...albumSongs, a, b, z])
+
+            // Header ⋮ in the playlist pop-up: Play last moves its songs to the end.
+            await page.goto(routes.libraryPlaylists)
+            await tile.click()
+            await page.getByTestId('collection-menu-button').click()
+            await menu.getByRole('button', { name: 'Play last' }).click()
+            await page.getByRole('button', { name: 'Close' }).click()
+            await expectQueue([x, ...albumSongs, z, a, b])
+
+            // Header play, shuffle off: the playlist's first song.
+            await tile.click()
+            await expect(page.getByTestId('collection-play')).toHaveText('play all')
+            await page.getByTestId('collection-play').click()
+            await expect.poll(async () => (await (await api.get(`${API_V1}/player/state`)).json()).current_song_uuid,
+                { timeout: 10000 }).toBe(a)
+            // Pausing is the player's job: the header button keeps saying "play all".
+            await player.playPause.click()
+            await expect(player.playPause).toHaveAttribute('title', 'play')
+            await expect(page.getByTestId('collection-play')).toHaveText('play all')
+
+            // A row tap in the playlist pop-up plays that song now and keeps the queue.
+            const currentSong = async () => (await (await api.get(`${API_V1}/player/state`)).json()).current_song_uuid
+            await page.locator(`[data-song-id="${b}"]`).filter({ visible: true }).last().getByTestId('song-track-name').first().click()
+            await expect.poll(currentSong, { timeout: 10000 }).toBe(b)
+            await expect.poll(serverQueue, { timeout: 10000 }).toEqual([a, b])
+
+            // Header play, shuffle on: a random song starts, here the last.
+            await page.getByRole('button', { name: 'Close' }).click()
+            await player.playPause.click()
+            await expect(player.playPause).toHaveAttribute('title', 'play')
+            await api.put(`${API_V1}/player/state`, {
+                data: { shuffle: true, repeat: 'off', queue: [x], queue_index: 0, current_song_uuid: x },
+            })
+            await page.addInitScript(() => { Math.random = () => 0.999 })
+            await page.goto(routes.libraryPlaylists)
+            await player.waitForBar(10000)
+            await expect(player.shuffle).toHaveAttribute('aria-pressed', 'true')
+            await tile.click()
+            await page.getByTestId('collection-play').click()
+            await expect.poll(currentSong, { timeout: 10000 }).toBe(b)
+        } finally {
+            if (playlistId) await api.delete(`${API_V1}/playlists/${playlistId}`)
+            await api.dispose()
+        }
+    })
+
+    test('album card menu: Save offline, then Remove offline', async ({ page }) => {
+        test.setTimeout(90000)
+        const api = await apiLoginAs(QUEUE_USERNAME, QUEUE_PASSWORD)
+        const serverOffline = async () => (await (await api.get(`${API_V1}/library/offline`)).json()) as string[]
+        try {
+            const library = (await (await api.get(`${API_V1}/songs/library`)).json()) as { uuid: string; album_id?: string | null }[]
+            const withAlbum = library.find(s => s.album_id)
+            test.skip(!withAlbum, 'need a song on an album')
+            const albumSongs = library.filter(s => s.album_id === withAlbum!.album_id).map(s => s.uuid)
+
+            await page.goto(routes.libraryAlbums)
+            const card = page.locator(`[data-album-id="${withAlbum!.album_id}"]`).first()
+            const menu = page.getByTestId('collection-menu')
+            await card.click({ button: 'right' })
+            await menu.getByRole('button', { name: 'Save offline' }).click()
+            await expect.poll(async () => (await serverOffline()).filter(id => albumSongs.includes(id)).length,
+                { timeout: 60000 }).toBe(albumSongs.length)
+
+            await card.click({ button: 'right' })
+            const remove = menu.getByRole('button', { name: /Remove offline/ })
+            await expect(remove).toContainText('un-saves these songs everywhere')
+            await remove.click()
+            await expect.poll(async () => (await serverOffline()).filter(id => albumSongs.includes(id)).length,
+                { timeout: 30000 }).toBe(0)
+            await card.click({ button: 'right' })
+            await expect(menu.getByRole('button', { name: 'Save offline' })).toBeVisible()
+        } finally {
+            await api.dispose()
+        }
+    })
 })

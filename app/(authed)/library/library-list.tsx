@@ -7,6 +7,9 @@ import { LibrarySong, Playlist, EligibleSong, artworkUrl, songArtworkUrl, fetchL
 import { ArtImage } from '../../components/art-image'
 import { queryKeys } from "../../lib/query-keys"
 import SongPickerModal, { PickerSong } from "../../components/song-picker-modal"
+import CollectionSongRow, { COLLECTION_ROW_H } from "../../components/collection-song-row"
+import DiscHeadingRow, { DISC_HEADING_H } from "../../components/disc-heading"
+import CollectionMenu, { CollectionHeaderActions, CardMenuButton, useCardMenu, type MenuPos, type MenuItem } from "../../components/collection-menu"
 import { saveSongsOffline, reportSaveResult, uncacheSong, cacheArtworkUrls, refreshSavedArtwork } from "../../lib/offline"
 import { useOfflineSave } from "../../lib/offline-save-context"
 import { useOnline } from "../../lib/use-online"
@@ -15,9 +18,10 @@ import { isOffline } from "../../lib/offline-signal"
 import { useRenderCount } from "../../lib/perf"
 import Song from "../../components/song"
 import { usePlayerActions, usePlayerSelector } from "../../components/player"
+import { useStartSong } from "../../components/use-start-song"
 import { routes } from "../../lib/routes"
 import { EVENTS } from "../../lib/events"
-import { FaPlay, FaPause, FaSyncAlt, FaCloudDownloadAlt, FaCloudUploadAlt, FaMusic, FaBookmark, FaDownload, FaListUl } from "react-icons/fa"
+import { FaPlay, FaPause, FaSyncAlt, FaCloudDownloadAlt, FaCloudUploadAlt, FaMusic, FaBookmark, FaDownload, FaListUl, FaLock } from "react-icons/fa"
 import { useToast } from "../../components/toast"
 import PlaylistsView from "./playlists-view"
 import EditsBanner from "./edits-banner"
@@ -28,24 +32,36 @@ import SearchInput from "../../components/search-input"
 import LetterRail from "./letter-rail"
 import { useIsDesktop } from "../../lib/use-is-desktop"
 import { useFilteredSongs } from "../../lib/use-filtered-songs"
-import { ALPHABET, letterKey, groupSongsByLetter, groupSongsByGenre, groupAlbumsByLetter, type LibraryAlbum } from "../../lib/library-grouping"
+import { ALPHABET, letterKey, groupSongsByLetter, groupSongsByGenre, albumSections, UNKNOWN_ALBUM_ID, albumContext, groupAlbumsByLetter, albumMatchesKey, resolveAlbumKey, type LibraryAlbum } from "../../lib/library-grouping"
 import { removeSongsFromLibraryCache } from "../../lib/library-cache"
 
 type ViewMode = 'songs' | 'artists' | 'albums' | 'genres' | 'playlists'
 
 // Handlers take the album, so the list passes the same two functions to every card,
 // and only the active card gets a playing flag: a play or pause re-renders one card.
-const AlbumCard = memo(function AlbumCard({ album, isCompact, isActive, isPlaying, onOpen, onPlay }: { album: LibraryAlbum; isCompact: boolean; isActive: boolean; isPlaying: boolean; onOpen: (album: LibraryAlbum) => void; onPlay: (album: LibraryAlbum) => void }) {
+// "Now playing from" an album: today's album:<id> context, or one saved before albums had ids.
+function albumContextMatches(album: LibraryAlbum, playContextId: string | undefined): boolean {
+    return !!playContextId?.startsWith('album:') && albumMatchesKey(album, playContextId.slice('album:'.length))
+}
+
+const AlbumCard = memo(function AlbumCard({ album, isCompact, isActive, isPlaying, onOpen, onPlay, onMenu }: { album: LibraryAlbum; isCompact: boolean; isActive: boolean; isPlaying: boolean; onOpen: (album: LibraryAlbum) => void; onPlay: (album: LibraryAlbum) => void; onMenu: (album: LibraryAlbum, pos: MenuPos) => void }) {
   useRenderCount('album')
+    const { consumeClick, ...menuHandlers } = useCardMenu(pos => onMenu(album, pos))
+    const open = () => { if (!consumeClick()) onOpen(album) }
     const firstSong = album.songs[0]
     const smallArt = songArtworkUrl(firstSong?.uuid, firstSong?.artwork_cached, album.artworkUrl100, 200, firstSong?.artwork_updated_at)
     // Grid tiles are never wider than 200 css px (see the sizes below), so the thumbnail serves them too.
     const largeArt = smallArt
     const useLocalArt = !!firstSong?.artwork_cached
+    // Locked when every song you have on it is a private one, as its rows are.
+    const lock = album.songs.every(s => !!s.owner_id || !!s.parent_song_id)
+        ? <FaLock size={10} role="img" aria-label="private" data-testid="album-lock" className="inline mr-1 -mt-0.5 text-gray-400" />
+        : null
     if (isCompact) {
         return (
             <button
-                onClick={() => onOpen(album)}
+                onClick={open}
+                {...menuHandlers}
                 className="flex items-center gap-3 w-full text-left rounded-md p-3 transition-colors hover:bg-gray-100 dark:hover:bg-gray-900 select-none"
             >
                 {(() => {
@@ -55,7 +71,7 @@ const AlbumCard = memo(function AlbumCard({ album, isCompact, isActive, isPlayin
                         : stand
                 })()}
                 <div className="flex flex-col min-w-0 flex-1 gap-0.5">
-                    <span className={`text-base font-medium truncate${isActive ? ' text-sky-500' : ''}`}>{album.collectionName}</span>
+                    <span className={`text-base font-medium truncate${isActive ? ' text-sky-500' : ''}`}>{lock}{album.name}</span>
                     <span className="text-sm text-sky-500 truncate">{album.artistName} · {album.songs.length} songs</span>
                 </div>
                 <div role="button" data-testid="album-play" onClick={e => { e.stopPropagation(); onPlay(album) }} className="shrink-0 mr-1 p-1">
@@ -64,13 +80,15 @@ const AlbumCard = memo(function AlbumCard({ album, isCompact, isActive, isPlayin
                         : <FaPlay size={10} className="text-gray-300 dark:text-gray-600" />
                     }
                 </div>
+                <CardMenuButton onMenu={pos => onMenu(album, pos)} />
             </button>
         )
     }
     return (
         <button
-            onClick={() => onOpen(album)}
-            className="group flex flex-col gap-2 rounded-lg p-2 text-left transition-colors hover:bg-gray-100 dark:hover:bg-gray-900 w-full"
+            onClick={open}
+            {...menuHandlers}
+            className="group flex flex-col gap-2 rounded-lg p-2 text-left transition-colors hover:bg-gray-100 dark:hover:bg-gray-900 w-full select-none"
         >
             <div className="relative w-full aspect-square">
                 {(() => {
@@ -93,10 +111,13 @@ const AlbumCard = memo(function AlbumCard({ album, isCompact, isActive, isPlayin
                     </div>
                 </div>
             </div>
-            <div className="flex flex-col min-w-0">
-                <span className={`text-sm font-medium truncate${isActive ? ' text-sky-500' : ''}`}>{album.collectionName}</span>
-                <span className="text-xs text-sky-500 truncate">{album.artistName}</span>
-                <span className="text-xs text-gray-400">{album.songs.length} songs</span>
+            <div className="flex items-start gap-1">
+                <div className="flex flex-col min-w-0 flex-1">
+                    <span className={`text-sm font-medium truncate${isActive ? ' text-sky-500' : ''}`}>{lock}{album.name}</span>
+                    <span className="text-xs text-sky-500 truncate">{album.artistName}</span>
+                    <span className="text-xs text-gray-400">{album.songs.length} songs</span>
+                </div>
+                <CardMenuButton onMenu={pos => onMenu(album, pos)} />
             </div>
         </button>
     )
@@ -173,10 +194,11 @@ export default function LibraryList() {
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
     }, [])
-    const { play, playNow, pause, resume, onLibraryRemove } = usePlayerActions()
+    const { play, playNow, pause, resume, onLibraryRemove, queueSongs } = usePlayerActions()
     const currentId = usePlayerSelector(s => s.current?.uuid)
     const isPlaying = usePlayerSelector(s => s.isPlaying)
     const playContextId = usePlayerSelector(s => s.playContext?.id)
+    const startSong = useStartSong()
     const sectionRefs = useRef<Record<string, HTMLElement | null>>({})
     const stickyHeaderRef = useRef<HTMLDivElement | null>(null)
     // Crossing the breakpoint re-renders every row (compact vs full); deferred, that work
@@ -196,7 +218,8 @@ export default function LibraryList() {
     const [bulkLoading, setBulkLoading] = useState(false)
     const [bulkPlaylistPicking, setBulkPlaylistPicking] = useState(false)
     const [albumModal, setAlbumModal] = useState<LibraryAlbum | null>(null)
-    const [albumPlaylistOpen, setAlbumPlaylistOpen] = useState(false)
+    const [albumMenu, setAlbumMenu] = useState<{ album: LibraryAlbum; pos: MenuPos } | null>(null)
+    const openAlbumMenu = useCallback((album: LibraryAlbum, pos: MenuPos) => setAlbumMenu({ album, pos }), [])
     const listContainerRef = useRef<HTMLDivElement>(null)
     const dragState = useRef<{ startId: string; lastId: string; committed: boolean; startY: number; addMode: boolean; initialSelected: Set<string>; seeded: boolean } | null>(null)
     const pendingDragSeed = useRef<{ songId: string; clientX: number; clientY: number } | null>(null)
@@ -250,6 +273,26 @@ export default function LibraryList() {
     const deferredQuery = useDeferredValue(searchQuery)
     const displaySongs = useFilteredSongs(baseSongs, deferredQuery)
     const playlistStubs = useMemo(() => playlists.map(p => ({ id: p.id, name: p.name })), [playlists])
+    const albumModalSections = useMemo(() => {
+        if (!albumModal || albumModal.id === UNKNOWN_ALBUM_ID) return null
+        const { numbers, headings } = albumSections(albumModal.songs)
+        return { numbers, headings: { height: DISC_HEADING_H, byId: new Map([...headings].map(([id, h]) => [id, <DiscHeadingRow key={id} {...h} />])) } }
+    }, [albumModal])
+    const albumModalSongs = useMemo(() => new Map(albumModal?.songs.map(s => [s.uuid, s]) ?? []), [albumModal])
+    const libraryIdSet = useMemo(() => new Set(songs.map(s => s.uuid)), [songs])
+    const handleCacheChange = useCallback((id: string, cached: boolean) => {
+        setCachedIds(prev => {
+            const next = new Set(prev)
+            if (cached) next.add(id)
+            else next.delete(id)
+            return next
+        })
+        if (cached) setSyncPromptIds(prev => prev.filter(x => x !== id))
+    }, [])
+    const handleRowRemoved = useCallback((id: string) => {
+        setStoredSongs(prev => prev?.filter(s => s.uuid !== id))
+        setSyncPromptIds(prev => prev.filter(x => x !== id))
+    }, [])
 
     useEffect(() => {
         // The launch has already listed what is saved, so opening the library does not
@@ -291,7 +334,9 @@ export default function LibraryList() {
 
     function changeViewMode(v: ViewMode) {
         if (v !== 'songs' && selectMode) exitSelectMode()
-        router.replace(`${routes.library}?view=${v}`, { scroll: false })
+        // No router navigation: a navigation offline fails and reloads the page, which
+        // stops playback. Next keeps useSearchParams in step with replaceState.
+        window.history.replaceState(null, "", `${routes.library}?view=${v}`)
     }
 
     function refreshPlaylists() {
@@ -376,7 +421,11 @@ export default function LibraryList() {
     // Instant scroll: deterministic landing, no layout-shift drift, no timing edge cases.
     useEffect(() => {
         const songId = searchParams.get('song')
-        const albumId = searchParams.get('album')
+        const albumKey = searchParams.get('album')
+        // An old link may name the album by its iTunes ID or name::artist; find today's id.
+        const albumId = albumKey
+            ? (resolveAlbumKey([...albumGrouped.values()].flat(), albumKey)?.id ?? (albumGrouped.size ? null : albumKey))
+            : null
         const target = songId
             ? `[data-song-id="${songId}"]`
             : albumId ? `[data-album-id="${albumId}"]` : null
@@ -420,7 +469,7 @@ export default function LibraryList() {
             cancelled = true
             if (pollTimer) clearTimeout(pollTimer)
         }
-    }, [searchParams, viewMode])
+    }, [searchParams, viewMode, albumGrouped])
 
     const VIEW_CONTEXT: Record<ViewMode, { label: string; href: string }> = {
         songs: { label: 'Library', href: routes.library },
@@ -435,36 +484,46 @@ export default function LibraryList() {
         const ctx = { ...baseCtx, id: viewMode === 'songs' ? 'library' : viewMode }
         if (viewMode === 'albums') {
             // Albums: source = album view (not per-song), keep generic ctx
-            const allAlbumSongs = [...albumGrouped.values()].flat().flatMap(a => a.songs)
-            const first = allAlbumSongs[0]
+            const allAlbumSongs = [...albumGrouped.values()].flat().flatMap(a => a.songs).filter(s => s.properties)
+            const first = startSong(allAlbumSongs)
             if (!first?.properties) return
             const queue = allAlbumSongs.filter(s => s.properties).map(s => ({ uuid: s.uuid, properties: s.properties!, last_position: s.last_position, last_played_at: s.last_played_at, artwork_cached: s.artwork_cached, artwork_updated_at: s.artwork_updated_at, source: ctx }))
             play({ uuid: first.uuid, properties: first.properties, last_position: first.last_position, last_played_at: first.last_played_at, artwork_cached: first.artwork_cached, artwork_updated_at: first.artwork_updated_at, source: ctx }, queue, ctx)
         } else {
-            const first = allSortedSongs[0]
+            const first = startSong(allSortedSongs.filter(s => s.properties))
             if (!first?.properties) return
             const queue = allSortedSongs.filter(s => s.properties).map(s => ({ uuid: s.uuid, properties: s.properties!, last_position: s.last_position, last_played_at: s.last_played_at, artwork_cached: s.artwork_cached, artwork_updated_at: s.artwork_updated_at, source: { ...ctx, href: withSong(baseCtx.href, s.uuid) } }))
             play({ uuid: first.uuid, properties: first.properties, last_position: first.last_position, last_played_at: first.last_played_at, artwork_cached: first.artwork_cached, artwork_updated_at: first.artwork_updated_at, source: { ...ctx, href: withSong(baseCtx.href, first.uuid) } }, queue, ctx)
         }
     }
 
+    // The card's play button: pauses or resumes the album it is already on.
     function playAlbum(album: LibraryAlbum) {
-        const ctxId = `album:${album.collectionId}`
-        if (playContextId === ctxId) {
+        if (albumContextMatches(album, playContextId)) {
             isPlaying ? pause() : resume()
             return
         }
-        const first = album.songs[0]
+        startAlbum(album)
+    }
+
+    function startAlbum(album: LibraryAlbum) {
+        const first = startSong(album.songs.filter(s => s.properties))
         if (!first?.properties) return
-        const ctx = { label: album.collectionName, href: `${routes.library}?view=albums&album=${album.collectionId}`, id: ctxId }
+        const ctx = albumContext(album)
         const queue = album.songs.filter(s => s.properties).map(s => ({ uuid: s.uuid, properties: s.properties!, last_position: s.last_position, last_played_at: s.last_played_at, artwork_cached: s.artwork_cached, artwork_updated_at: s.artwork_updated_at, source: ctx }))
         play({ uuid: first.uuid, properties: first.properties, last_position: first.last_position, last_played_at: first.last_played_at, artwork_cached: first.artwork_cached, artwork_updated_at: first.artwork_updated_at, source: ctx }, queue, ctx)
     }
 
-    async function handleAlbumAddToPlaylist(playlistId: string) {
-        if (!albumModal) return
-        setAlbumPlaylistOpen(false)
-        const songIds = albumModal.songs.map(s => s.uuid)
+    function addAlbumToPlaylistItem(album: LibraryAlbum): MenuItem[] {
+        if (playlists.length === 0) return []
+        return [{
+            label: 'Add to playlist',
+            children: playlists.map(pl => ({ label: pl.name, onSelect: () => { void handleAlbumAddToPlaylist(album, pl.id) } })),
+        }]
+    }
+
+    async function handleAlbumAddToPlaylist(album: LibraryAlbum, playlistId: string) {
+        const songIds = album.songs.map(s => s.uuid)
         try {
             await bulkAddSongsToPlaylist(playlistId, songIds)
             await refreshPlaylists()
@@ -631,6 +690,20 @@ export default function LibraryList() {
         setBulkLoading(false)
     }
 
+    // Queue the selection in the order it was picked, in one request. A range
+    // or "select all" is picked top to bottom.
+    function bulkQueue(position: 'next' | 'last') {
+        const baseCtx = VIEW_CONTEXT[viewMode]
+        const ctx = { ...baseCtx, id: viewMode === 'songs' ? 'library' : viewMode }
+        const byId = new Map(allSortedSongs.map(s => [s.uuid, s]))
+        const picked = [...selectedIds]
+            .flatMap(id => byId.get(id) ?? [])
+            .filter(s => s.properties)
+            .map(s => ({ uuid: s.uuid, properties: s.properties!, last_position: s.last_position, last_played_at: s.last_played_at, artwork_cached: s.artwork_cached, artwork_updated_at: s.artwork_updated_at, source: { ...ctx, href: withSong(baseCtx.href, s.uuid) } }))
+        queueSongs(picked, position)
+        exitSelectMode()
+    }
+
     async function bulkSaveOffline() {
         setBulkLoading(true)
         const result = await saveSongsOffline([...selectedIds].filter(id => !cachedIds.has(id)), {
@@ -768,10 +841,11 @@ export default function LibraryList() {
                     <FaPlay size={9} />
                     play all{deferredQuery ? ` (${displaySongs.length})` : ''}
                 </button>
-                {/* Desktop: search fills the line between play all and the icons. Mobile: play all and
+                {/* Desktop: search takes the room between play all and the icons, up to a width that
+                    still reads as a field on a wide screen. Mobile: play all and
                     the icons share the top row, search takes its own row below. The filter rides on its
                     right. The filter menu spans this pair, so it never runs past the screen edge. */}
-                <div className="relative flex items-center gap-1 flex-1 min-w-[9rem] order-2 basis-full md:order-none md:basis-auto">
+                <div className="relative flex items-center gap-1 flex-1 min-w-[9rem] order-2 basis-full md:order-none md:basis-auto md:max-w-md">
                     <SearchInput value={searchQuery} onChange={setSearchQuery} placeholder="search library…" testId="library-search" className="flex-1 min-w-0" />
                     {/* Playlists list their own songs; the filters apply to the song views. */}
                     {viewMode !== 'playlists' && (
@@ -885,7 +959,15 @@ export default function LibraryList() {
 
             {/* Playlists view */}
             {viewMode === 'playlists' && (
-                <PlaylistsView playlists={playlists} onRefresh={refreshPlaylists} />
+                <PlaylistsView
+                    playlists={playlists}
+                    onRefresh={refreshPlaylists}
+                    libraryIds={libraryIdSet}
+                    cachedIds={cachedIds}
+                    online={online}
+                    onCacheChange={handleCacheChange}
+                    onRowRemoved={handleRowRemoved}
+                />
             )}
 
             {/* Sections */}
@@ -900,14 +982,15 @@ export default function LibraryList() {
                             : "flex flex-col mb-4"
                         }>
                             {albums.map(album => (
-                                <div key={album.collectionId} data-album-id={album.collectionId}>
+                                <div key={album.id} data-album-id={album.id}>
                                 <AlbumCard
                                     album={album}
                                     isCompact={!isDesktop}
-                                    isActive={playContextId === `album:${album.collectionId}`}
-                                    isPlaying={isPlaying && playContextId === `album:${album.collectionId}`}
+                                    isActive={albumContextMatches(album, playContextId)}
+                                    isPlaying={isPlaying && albumContextMatches(album, playContextId)}
                                     onOpen={setAlbumModal}
                                     onPlay={playAlbumStable}
+                                    onMenu={openAlbumMenu}
                                 />
                                 </div>
                             ))}
@@ -1030,11 +1113,21 @@ export default function LibraryList() {
             {/* Bulk action bar */}
             {selectMode && selectedIds.size > 0 && (
                 <div className="fixed left-0 right-0 z-50 flex justify-center px-4 pointer-events-none" style={{ bottom: 'var(--player-bar-h, 6rem)' }}>
-                    <div className="pointer-events-auto bg-[var(--background)]/90 backdrop-blur-md border border-gray-100 dark:border-gray-800 rounded-2xl shadow-lg px-3 py-3 flex flex-wrap gap-2 items-center justify-center">
+                    <div data-testid="bulk-action-bar" className="pointer-events-auto bg-[var(--background)]/90 backdrop-blur-md border border-gray-100 dark:border-gray-800 rounded-2xl shadow-lg px-3 py-3 flex flex-wrap gap-2 items-center justify-center">
                         {bulkLoading ? (
                             <span className="text-sm text-gray-500">Working…</span>
                         ) : (
                             <>
+                                {(['next', 'last'] as const).map(position => (
+                                    <button
+                                        key={position}
+                                        onClick={() => bulkQueue(position)}
+                                        className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 active:bg-gray-300 touch-manipulation min-h-[44px]"
+                                    >
+                                        <FaPlay size={10} />
+                                        {position === 'next' ? 'Play next' : 'Play last'}
+                                    </button>
+                                ))}
                                 <button
                                     onClick={handleBulkRemoveFromLibrary}
                                     className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/50 active:bg-red-200 touch-manipulation min-h-[44px]"
@@ -1109,36 +1202,49 @@ export default function LibraryList() {
             {albumModal && (
                 <SongPickerModal
                     open={!!albumModal}
-                    onClose={() => { setAlbumModal(null); setAlbumPlaylistOpen(false) }}
-                    title={albumModal?.collectionName ?? ''}
+                    onClose={() => setAlbumModal(null)}
+                    title={albumModal?.name ?? ''}
                     titleActions={
-                        playlists.length > 0 ? (
-                            <div className="relative">
-                                <button
-                                    onClick={() => setAlbumPlaylistOpen(p => !p)}
-                                    className="text-xs text-sky-500 hover:text-sky-400 font-medium px-2 py-1 rounded"
-                                >
-                                    + playlist
-                                </button>
-                                {albumPlaylistOpen && (
-                                    <div className="absolute right-0 top-full mt-1 bg-surface border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl overflow-hidden min-w-[160px] z-10">
-                                        {playlists.map(pl => (
-                                            <button
-                                                key={pl.id}
-                                                onClick={() => handleAlbumAddToPlaylist(pl.id)}
-                                                className="w-full text-left px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 touch-manipulation"
-                                            >
-                                                {pl.name}
-                                            </button>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                        ) : undefined
+                        <CollectionHeaderActions
+                            onPlay={() => startAlbum(albumModal)}
+                            onMenu={pos => setAlbumMenu({ album: albumModal, pos })}
+                        />
                     }
                     songs={albumModal?.songs.map(s => ({ uuid: s.uuid, properties: s.properties, artwork_cached: s.artwork_cached, artwork_updated_at: s.artwork_updated_at })) ?? []}
                     emptyState="no songs"
                     testId="album-modal"
+                    rowHeight={COLLECTION_ROW_H}
+                    headings={albumModalSections?.headings}
+                    renderSong={picked => {
+                        const song = albumModalSongs.get(picked.uuid)
+                        if (!song) return null
+                        return (
+                            <CollectionSongRow
+                                song={song}
+                                source={albumContext(albumModal)}
+                                trackLabel={albumModalSections?.numbers.get(song.uuid)}
+                                inLibrary={libraryIdSet.has(song.uuid)}
+                                cached={cachedIds.has(song.uuid)}
+                                online={online}
+                                playlists={playlistStubs}
+                                onPlaylistAdd={refreshPlaylists}
+                                onCacheChange={handleCacheChange}
+                                onRemove={() => handleRowRemoved(song.uuid)}
+                            />
+                        )
+                    }}
+                />
+            )}
+
+            {albumMenu && (
+                <CollectionMenu
+                    pos={albumMenu.pos}
+                    onClose={() => setAlbumMenu(null)}
+                    songs={albumMenu.album.songs}
+                    source={albumContext(albumMenu.album)}
+                    share={albumMenu.album.songs[0]?.album_id === albumMenu.album.id ? { kind: 'album', id: albumMenu.album.id } : undefined}
+                    before={albumModal?.id === albumMenu.album.id ? [] : [{ label: 'Open', onSelect: () => setAlbumModal(albumMenu.album) }]}
+                    after={addAlbumToPlaylistItem(albumMenu.album)}
                 />
             )}
 
@@ -1148,6 +1254,7 @@ export default function LibraryList() {
                     open={publishModalOpen}
                     onClose={() => setPublishModalOpen(false)}
                     title="Publish songs"
+                    showAlbum
                     songs={eligibleSongs.map(s => ({ uuid: s.uuid, properties: s.properties, artwork_cached: s.artwork_cached, artwork_updated_at: s.artwork_updated_at }))}
                     selectable
                     initialSelected={new Set(eligibleSongs.filter(s => s.eligible).map(s => s.uuid))}

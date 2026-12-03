@@ -83,7 +83,7 @@ test.describe('playlists: create / add songs / delete', () => {
 
         page.once('dialog', d => d.accept())
         await tile.click({ button: 'right' })
-        const contextMenu = page.getByTestId('context-menu').first()
+        const contextMenu = page.getByTestId('collection-menu').first()
         await expect(contextMenu).toBeVisible({ timeout: 3000 })
         await contextMenu.getByRole('button', { name: 'Delete', exact: true }).click()
 
@@ -192,5 +192,30 @@ test.describe('playlists: create / add songs / delete', () => {
             const found = playlists.find((p: { id: string }) => p.id === pl.id)
             return found?.name ?? ''
         }, { timeout: 5000 }).toBe(renamed)
+    })
+
+    test('pop-up header ⋮ renames and deletes the playlist', async ({ page }) => {
+        const original = uniq(PREFIX)
+        const renamed = `${original}-header`
+        const pl = await (await api.post(`${API_V1}/playlists`, { data: { name: original, icon: 'music' } })).json()
+        const stored = async () => {
+            const playlists = await (await api.get(`${API_V1}/playlists`)).json()
+            return playlists.find((p: { id: string }) => p.id === pl.id)?.name ?? null
+        }
+
+        await page.goto(routes.libraryPlaylists)
+        await page.locator('button').filter({ hasText: original }).first().click()
+        await page.getByTestId('collection-menu-button').click()
+        const menu = page.getByTestId('collection-menu')
+        await menu.getByRole('button', { name: 'Rename', exact: true }).click()
+        await page.locator(`input[value="${original}"]`).fill(renamed)
+        await page.getByRole('button', { name: 'save', exact: true }).click()
+        await expect.poll(stored, { timeout: 5000 }).toBe(renamed)
+
+        page.once('dialog', dialog => dialog.accept())
+        await page.getByTestId('collection-menu-button').click()
+        await menu.getByRole('button', { name: 'Delete', exact: true }).click()
+        await expect.poll(stored, { timeout: 5000 }).toBeNull()
+        await expect(page.getByTestId('collection-play')).toHaveCount(0)
     })
 })

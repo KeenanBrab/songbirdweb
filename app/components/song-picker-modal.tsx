@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Image from 'next/image'
 import { FaTimes, FaCheck, FaBars, FaMusic } from 'react-icons/fa'
@@ -20,6 +20,8 @@ interface SongPickerModalProps {
     onClose(): void
     title: string
     titleActions?: React.ReactNode
+    // A row of buttons under the header, for those that would crowd the title.
+    toolbar?: React.ReactNode
     songs: PickerSong[]
     // select
     selectable?: boolean
@@ -34,19 +36,31 @@ interface SongPickerModalProps {
     // ineligible rows (uuid → list of missing field labels)
     disabledItems?: Record<string, string[]>
     showTrackNumber?: boolean
+    // The album beside the artist, where the choice depends on it (publishing).
+    showAlbum?: boolean
     testId?: string
+    // Draws a row's song in place of the plain artwork and title (the
+    // album and playlist pop-ups use the library's playable row).
+    renderSong?(song: PickerSong): React.ReactNode
+    rowHeight?: number
+    // A line above some rows (an album's disc headings), by song uuid, all of one height.
+    headings?: { height: number; byId: Map<string, React.ReactNode> }
 }
 
 const ROW_H = 52
 
 export default function SongPickerModal({
-    open, onClose, title, titleActions, songs,
+    open, onClose, title, titleActions, toolbar, songs,
     selectable = false, initialSelected, actionLabel, actionLoading, onConfirm,
     reorderable = false, onReorder,
     emptyState = 'no songs',
     disabledItems,
     showTrackNumber = false,
+    showAlbum = false,
     testId,
+    renderSong,
+    rowHeight = ROW_H,
+    headings,
 }: SongPickerModalProps) {
     const allIds = useMemo(() => songs.map(s => s.uuid), [songs])
     const { selected, toggle, selectAll, clearAll, setAll, startDrag, continueDrag, endDrag } = useMultiSelect(allIds)
@@ -81,7 +95,10 @@ export default function SongPickerModal({
     const order = reorderable ? reorderState : sortedSongs
     const setOrder = reorderable ? setReorderState : (() => {}) // no-op for non-reorderable
 
-    const { start, end, totalHeight, offsetTop } = useVirtualList(containerRef, order.length, ROW_H, 3, open)
+    // The list is measured in rows; headings are few, so extra overscan covers the drift they cause.
+    const headingIdx = order.flatMap((s, i) => headings?.byId.has(s.uuid) ? [i] : [])
+    const headingH = headings?.height ?? 0
+    const { start, end, totalHeight, offsetTop } = useVirtualList(containerRef, order.length, rowHeight, 3 + headingIdx.length, open)
 
     // apply initialSelected when modal opens
     useEffect(() => {
@@ -142,37 +159,39 @@ export default function SongPickerModal({
     if (!open) return null
 
     const body = (
-        <div data-testid={testId} className="fixed inset-x-0 top-0 bottom-[var(--player-bar-h,88px)] sm:inset-0 z-[80] flex items-end sm:items-center justify-center">
+        <div data-testid={testId} className="fixed inset-x-0 top-[max(var(--nav-h,0px),var(--offline-banner-h,0px))] bottom-[var(--player-bar-h,88px)] z-[80] flex items-end sm:items-center justify-center">
             {/* backdrop */}
             <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
-            <div className="relative z-10 w-full sm:w-[480px] max-h-[85svh] sm:max-h-[85vh] flex flex-col bg-surface rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden">
+            <div className="relative z-10 w-full sm:w-[480px] max-h-[min(85svh,calc(100%-0.5rem))] sm:max-h-[min(85vh,calc(100%-2rem))] flex flex-col bg-surface border border-gray-200 dark:border-gray-700 rounded-t-2xl sm:rounded-lg shadow-lg overflow-hidden">
                 {/* header */}
                 <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 dark:border-gray-800 shrink-0">
                     <span className="font-semibold text-sm flex-1 min-w-0 truncate">{title}</span>
                     <div className="flex items-center gap-3 shrink-0">
                         {titleActions}
-                        {selectable && (
-                            <button
-                                onClick={selected.size === eligibleIds.length ? clearAll : () => setAll(eligibleIds)}
-                                className="text-xs text-sky-500 hover:text-sky-400 font-medium"
-                            >
-                                {selected.size === eligibleIds.length
-                                    ? 'deselect all'
-                                    : hasDisabled ? 'select eligible' : 'select all'}
-                            </button>
-                        )}
-                        <button onClick={onClose} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 p-2 -m-1 touch-manipulation">
+                        <button onClick={onClose} aria-label="Close" className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 p-2 -m-1 touch-manipulation">
                             <FaTimes size={14} />
                         </button>
                     </div>
                 </div>
 
+                {toolbar && (
+                    <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b border-gray-100 dark:border-gray-800 shrink-0">{toolbar}</div>
+                )}
+
                 {/* song count + selected count */}
                 {selectable && (
-                    <div className="px-4 py-1.5 border-b border-gray-100 dark:border-gray-800 shrink-0">
+                    <div className="flex items-center justify-between gap-3 px-4 py-1.5 border-b border-gray-100 dark:border-gray-800 shrink-0">
                         <span className="text-xs text-gray-400">
                             {selected.size > 0 ? `${selected.size} of ${songs.length} selected` : `${songs.length} song${songs.length !== 1 ? 's' : ''}`}
                         </span>
+                        <button
+                            onClick={selected.size === eligibleIds.length ? clearAll : () => setAll(eligibleIds)}
+                            className="text-xs text-sky-500 hover:text-sky-400 font-medium"
+                        >
+                            {selected.size === eligibleIds.length
+                                ? 'deselect all'
+                                : hasDisabled ? 'select eligible' : 'select all'}
+                        </button>
                     </div>
                 )}
 
@@ -187,8 +206,8 @@ export default function SongPickerModal({
                     {order.length === 0
                         ? <p className="text-sm text-gray-400 text-center py-10">{emptyState}</p>
                         : (
-                            <div style={{ height: totalHeight }}>
-                                <div style={{ paddingTop: offsetTop }}>
+                            <div style={{ height: totalHeight + headingIdx.length * headingH }}>
+                                <div style={{ paddingTop: offsetTop + headingIdx.filter(i => i < start).length * headingH }}>
                                     {order.slice(start, end).map((song, relIdx) => {
                                         const absIdx = start + relIdx
                                         const sp = song.properties
@@ -205,12 +224,13 @@ export default function SongPickerModal({
                                         const isDisabled = missingFields !== undefined
 
                                         return (
+                                            <Fragment key={song.uuid}>
+                                            {headings?.byId.get(song.uuid)}
                                             <div
-                                                key={song.uuid}
                                                 data-picker-id={isDisabled ? undefined : song.uuid}
                                                 data-reorder-idx={absIdx}
-                                                style={{ height: ROW_H }}
-                                                className={`flex items-center gap-3 px-4 border-t-2 border-b-2 transition-colors select-none ${
+                                                style={{ height: rowHeight }}
+                                                className={`flex items-center gap-3 ${renderSong ? 'px-1' : 'px-4'} border-t-2 border-b-2 transition-colors select-none ${
                                                     isDropTarget ? 'border-t-sky-500' : 'border-t-transparent'
                                                 } ${isDropAfter ? 'border-b-sky-500' : 'border-b-transparent'} ${isBeingDragged ? 'opacity-40' : ''} ${isDisabled ? 'opacity-40' : isSelected ? 'bg-sky-50 dark:bg-sky-950/30' : 'hover:bg-gray-50 dark:hover:bg-gray-800/50'}`}
                                             >
@@ -241,6 +261,9 @@ export default function SongPickerModal({
                                                     </div>
                                                 )}
 
+                                                {renderSong && !isDisabled ? (
+                                                    <div className="flex-1 min-w-0">{renderSong(song)}</div>
+                                                ) : (<>
                                                 {showTrackNumber && (
                                                     <span className="text-xs text-gray-400 w-5 text-right shrink-0">{sp?.trackNumber ?? ''}</span>
                                                 )}
@@ -258,10 +281,12 @@ export default function SongPickerModal({
                                                     <p className="text-sm font-medium truncate">{sp?.trackName ?? '—'}</p>
                                                     {isDisabled
                                                         ? <p className="text-xs text-amber-500 truncate">missing: {missingFields.join(', ')}</p>
-                                                        : <p className="text-xs text-gray-400 truncate">{sp?.artistName ?? '—'}</p>
+                                                        : <p className="text-xs text-gray-400 truncate">{sp?.artistName ?? '—'}{showAlbum && ` · ${sp?.collectionName || 'no album'}`}</p>
                                                     }
                                                 </div>
+                                                </>)}
                                             </div>
+                                            </Fragment>
                                         )
                                     })}
                                 </div>

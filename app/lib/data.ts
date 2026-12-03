@@ -1,3 +1,4 @@
+import type { PlayContext } from './player-store'
 import { cacheLibraryData, getCachedData, clearLibraryCache } from './offline-db'
 import { writeIfChanged, forgetLastWritten } from './write-if-changed'
 import { EVENTS } from './events'
@@ -482,9 +483,19 @@ export interface LibrarySong {
   root_song_id: string | null
   owner_id: string | null
   source?: string | null
+  /** Absent in a list stored before the server had albums; null when the song has no album name. */
+  album_id?: string | null
+  album?: AlbumSummary | null
   added_at: string
   last_position: number
   last_played_at: string | null
+}
+
+export interface AlbumSummary {
+  id: string
+  name: string
+  artist: string
+  track_count: number | null
 }
 
 export interface DraftSummary {
@@ -771,8 +782,9 @@ export async function fetchPropertiesFromItunes(
 export async function fetchAlbumFromItunes(
   query: string,
   lookup: boolean = false,
+  limit: number = 10,
 ): Promise<AlbumProps[] | undefined> {
-  const params = new URLSearchParams({ query, lookup: lookup.toString(), mode: "album" });
+  const params = new URLSearchParams({ query, lookup: lookup.toString(), mode: "album", limit: String(limit) });
   return fetchData<AlbumProps[]>({
     url: `${ITUNES_SEARCH_URL}?${params.toString()}`,
     method: "GET",
@@ -792,8 +804,9 @@ interface IndexedProperties {
 
 export async function fetchPropertiesFromIndex(
   query: string,
+  limit: number = 50,
 ): Promise<DownloadedSong[] | undefined> {
-  const params = new URLSearchParams({ query });
+  const params = new URLSearchParams({ query, limit: String(limit) });
   const result = await fetchData<IndexedProperties[]>({
     url: `${TAGGING_URL}?${params.toString()}`,
     method: "GET",
@@ -1033,8 +1046,17 @@ function queueWrite(url: string, method: string, body?: unknown): Promise<void> 
   return playerWrites.enqueue(signal => fetchData({ url, method, body, responseType: ResponseTypes.none, signal }).then(() => {}))
 }
 
-export function queueInsert(songId: string, position?: number, source?: { id: string; label: string; href: string }): Promise<void> {
+export function queueInsert(songId: string, position?: number, source?: QueueSource): Promise<void> {
   return queueWrite(`${API_V1}/player/queue`, 'POST', { song_id: songId, position: position ?? null, source: source ?? null })
+}
+
+type QueueSource = PlayContext
+
+// Play next / play last for many songs in one request, so none are lost.
+export function queueBulkInsert(songs: { uuid: string; source?: QueueSource | null }[], position: 'next' | 'last'): Promise<void> {
+  const sources: Record<string, QueueSource> = {}
+  for (const song of songs) if (song.source) sources[song.uuid] = song.source
+  return queueWrite(`${API_V1}/player/queue/bulk`, 'POST', { song_ids: songs.map(s => s.uuid), position, sources })
 }
 
 export function queueRemove(songId: string): Promise<void> {
@@ -1069,12 +1091,48 @@ export interface ShareToken {
   expires_at: string
 }
 
-export interface ShareInfo {
-  token: string
-  expires_at: string
+export interface SharedSong {
   song_id: string
   properties: Properties | null
   artwork_updated_at?: number | null
+  artwork_cached?: boolean
+}
+
+/** A song link (kind "song": song_id, properties) or an album / playlist link (name, songs). */
+export interface ShareInfo {
+  token: string
+  expires_at: string
+  kind?: 'song' | 'album' | 'playlist'
+  song_id: string | null
+  properties: Properties | null
+  artwork_updated_at?: number | null
+  artwork_cached?: boolean
+  name?: string | null
+  artist?: string | null
+  songs?: SharedSong[] | null
+}
+
+/** Signed in: a collection link's public songs into your library. Returns how many were new. */
+export async function addSharedToLibrary(token: string): Promise<number> {
+  const result = await fetchData<{ added: number }>({ url: `${API_V1}/share/${token}/library`, method: 'POST' })
+  if (!result) throw new FetchError('failed to add to library')
+  return result.added
+}
+
+/** Signed in: copy a playlist link into a playlist of your own (and its songs into your library). */
+export async function saveSharedPlaylist(token: string): Promise<{ id: string; name: string }> {
+  const result = await fetchData<{ id: string; name: string }>({ url: `${API_V1}/share/${token}/playlist`, method: 'POST' })
+  if (!result) throw new FetchError('failed to save the playlist')
+  return result
+}
+
+export type ShareCollectionKind = 'album' | 'playlist'
+
+/** A 1-day link to an album (anyone who can see it) or a playlist (its owner). 409: no public songs. */
+export async function createCollectionShareToken(kind: ShareCollectionKind, id: string): Promise<ShareToken> {
+  const result = await fetchData<ShareToken>({ url: `${API_V1}/share/${kind}s/${encodeURIComponent(id)}`, method: 'POST', silentStatuses: [409] })
+  if (!result) throw new FetchError('failed to create share token')
+  return result
 }
 
 export async function createShareToken(songId: string): Promise<ShareToken> {
@@ -1084,7 +1142,8 @@ export async function createShareToken(songId: string): Promise<ShareToken> {
 }
 
 export async function fetchShareInfo(token: string): Promise<ShareInfo | undefined> {
-  return fetchData<ShareInfo>({ url: `${API_V1}/share/${token}/info`, method: 'GET', silentStatuses: [404] })
+  // 404: no such link; 410: expired, or a collection with nothing left to share.
+  return fetchData<ShareInfo>({ url: `${API_V1}/share/${token}/info`, method: 'GET', silentStatuses: [404, 410] })
 }
 
 export interface ImportJobResult {
@@ -1163,6 +1222,98 @@ export interface EditParams {
   normalize: boolean
   cuts: Cut[]
   properties_overrides?: Properties | null
+  /** The editor's album pick; the server writes the three album tags from it. */
+  album?: AlbumChoice | null
+}
+
+/** An existing album by id, or a new album by name (artist '' = the track artist). */
+export type AlbumChoice = { id: string } | { name: string; artist: string }
+
+/** A search result or an opened album, with what "in library X of Y" needs. */
+export interface AlbumResult extends AlbumSummary {
+  in_library_count: number
+  song_count: number
+  /** Every song you can see on it is private. */
+  private?: boolean
+  /** "itunes" when its missing tracks can be checked. */
+  provider?: string | null
+}
+
+export interface AlbumSearchPage {
+  items: AlbumResult[]
+  has_more: boolean
+}
+
+export interface CatalogSong {
+  uuid: string
+  url: string
+  properties: Properties | null
+  artwork_cached: boolean
+  artwork_updated_at: number | null
+  owner_id: string | null
+  source: string | null
+  album_id: string | null
+  in_library: boolean
+}
+
+/** The album's catalog list: your songs on it, then public ones you don't have. */
+export interface AlbumDetail {
+  album: AlbumResult
+  songs: CatalogSong[]
+}
+
+export async function fetchAlbum(albumId: string): Promise<AlbumDetail | undefined> {
+  return await fetchData<AlbumDetail>({ url: `${API_V1}/albums/${encodeURIComponent(albumId)}`, method: 'GET' })
+}
+
+/** An iTunes album. */
+export interface StoreAlbum {
+  provider_id: string
+  name: string
+  artist: string
+  track_count: number | null
+}
+
+/** An iTunes album that has songs on songbird. */
+export interface StoreMatch {
+  provider_id: string
+  album_id: string
+  song_count: number
+  in_library_count: number
+}
+
+/** iTunes tracks no song on the server stands for; null missing: no iTunes album matches, or with error, iTunes failed. */
+export interface MissingTracks {
+  album: AlbumResult
+  songs: CatalogSong[]
+  missing: Properties[] | null
+  error: boolean
+  /** The iTunes album the tracks were checked against. */
+  match?: StoreAlbum | null
+}
+
+export async function fetchMissingTracks(albumId: string, providerId?: string): Promise<MissingTracks | undefined> {
+  const pick = providerId ? `?${new URLSearchParams({ provider_id: providerId })}` : ''
+  return await fetchData<MissingTracks>({ url: `${API_V1}/albums/${encodeURIComponent(albumId)}/missing${pick}`, method: 'GET' })
+}
+
+/** Which of these iTunes albums have songs on songbird. */
+export async function matchStoreAlbums(albums: AlbumProps[]): Promise<StoreMatch[]> {
+  const items = albums.map(a => ({ provider_id: String(a.collectionId), name: a.collectionName, artist: a.artistName }))
+  const res = await fetchData<{ matches: StoreMatch[] }>({ url: `${API_V1}/albums/match`, method: 'POST', body: { items } })
+  return res?.matches ?? []
+}
+
+/** Adds the album's catalog songs you don't have; returns how many. */
+export async function addAlbumToLibrary(albumId: string): Promise<number> {
+  const res = await fetchData<{ added: number }>({ url: `${API_V1}/albums/${encodeURIComponent(albumId)}/library`, method: 'POST' })
+  return res?.added ?? 0
+}
+
+/** Albums the caller can see whose name or artist contains `q`, by name. */
+export async function searchAlbums(q: string, limit = 10, offset = 0, signal?: AbortSignal): Promise<AlbumSearchPage> {
+  const qs = new URLSearchParams({ q, limit: String(limit), offset: String(offset) })
+  return await fetchData<AlbumSearchPage>({ url: `${API_V1}/albums?${qs}`, method: 'GET', signal }) ?? { items: [], has_more: false }
 }
 
 export function isLosslessEligible(p: EditParams): boolean {

@@ -32,6 +32,8 @@ export const OFFLINE_PASSWORD = process.env.E2E_OFFLINE_PASSWORD!
 export const OFFLINE_ART_USERNAME = `${OFFLINE_USERNAME}-art`
 export const OFFLINE_LIBRARY_USERNAME = `${OFFLINE_USERNAME}-lib`
 export const PREFETCH_USERNAME = `${OFFLINE_USERNAME}-prefetch`
+export const OFFLINE_TABS_USERNAME = `${OFFLINE_USERNAME}-tabs`
+export const SHARE_VISITOR_USERNAME = `${OFFLINE_USERNAME}-share`
 // .env.local sets NEXT_PUBLIC_API_BASE_URL='' (empty) so the browser uses
 // relative URLs in dev. Tests call the API directly from outside the browser
 // and need an absolute URL — use `||` so empty string also falls through.
@@ -227,6 +229,11 @@ export async function playLibraryPaused(
     const player = new PlayerBar(page)
     await lib.playAllBtn.click()
     await player.waitForBar()
+    // A saved shuffle makes play all start on a random song; callers expect the first.
+    if (await player.shuffle.getAttribute('aria-pressed') === 'true') {
+        await player.ensureShuffleOff()
+        await lib.playAllBtn.click()
+    }
     await player.waitForTrackName()
     const started = await player.getTrackName()
     if (opts.repeat) {
@@ -242,6 +249,16 @@ export async function playLibraryPaused(
     await player.playPause.click()
     await expect(player.playPause).toHaveAttribute('title', 'play')
     return started
+}
+
+// A public song on an album in this account's library, for tests that share one.
+export async function publicAlbumSong(api: APIRequestContext) {
+    const library = await (await api.get(`${API_V1}/songs/library`)).json()
+    return library.find((s: any) => s.album_id && !s.owner_id && s.properties?.trackName)
+}
+
+export function isAudioPlaying(page: Page): Promise<boolean> {
+    return page.evaluate(() => [...document.querySelectorAll('audio')].some(a => !a.paused))
 }
 
 // Playwright can't background a page without closing it, so drive the

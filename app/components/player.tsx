@@ -10,7 +10,8 @@ import { FaPause, FaPlay, FaStepBackward, FaStepForward, FaRandom, FaRedo, FaLis
 import { filterSongs } from "../lib/use-filtered-songs"
 import SearchInput from "./search-input"
 import Spinner from "./spinner"
-import { DOWNLOAD_URL, LibrarySong, RefreshResult, PlayableSong, PlayerState, artworkUrl, songArt, ensureFreshToken, isSigningOut, redirectToLogin, tryRefresh, fetchLibrarySongs, getCachedLibrarySongs, fetchPlayerState, fetchPlayerStateAtLaunch, fetchSongById, recordPlay, savePlayerState, playerWritesPending, readLocalPlayerState, updatePosition, queueInsert, queueRemove, queueReorder as apiQueueReorder } from "../lib/data"
+import { DOWNLOAD_URL, LibrarySong, RefreshResult, PlayableSong, PlayerState, artworkUrl, songArt, ensureFreshToken, isSigningOut, redirectToLogin, tryRefresh, fetchLibrarySongs, getCachedLibrarySongs, fetchPlayerState, fetchPlayerStateAtLaunch, fetchSongById, recordPlay, savePlayerState, playerWritesPending, readLocalPlayerState, updatePosition, queueInsert, queueBulkInsert, queueRemove, queueReorder as apiQueueReorder } from "../lib/data"
+import { queueSongs as applyQueueSongs, pinPlayNext, type QueuePosition } from "../lib/queue-insert"
 import { ArtImage } from './art-image'
 import { isOffline } from "../lib/offline-signal"
 import { useOnline } from "../lib/use-online"
@@ -74,6 +75,8 @@ export interface PlayerActions {
     toggleShuffle: () => void
     toggleRepeat: () => void
     insertNext: (song: PlayableSong) => void
+    /** Play next / play last for one or many songs; a queued song moves. */
+    queueSongs: (songs: PlayableSong[], position: QueuePosition) => void
     playNow: (song: PlayableSong) => void
     removeFromQueue: (index: number) => void
     reorderQueue: (fromIdx: number, toIdx: number) => void
@@ -84,7 +87,7 @@ export interface PlayerActions {
 const noop = () => {}
 const PlayerActionsContext = createContext<PlayerActions>({
     play: noop, pause: noop, resume: noop, skipNext: noop, skipPrev: noop, toggleShuffle: noop, toggleRepeat: noop,
-    insertNext: noop, playNow: noop, removeFromQueue: noop, reorderQueue: noop, onLibraryAdd: noop, onLibraryRemove: noop,
+    insertNext: noop, queueSongs: noop, playNow: noop, removeFromQueue: noop, reorderQueue: noop, onLibraryAdd: noop, onLibraryRemove: noop,
 })
 // Outside a provider (the share page renders without one) the store just never changes.
 const PlayerStoreContext = createContext<PlayerStore>(createPlayerStore())
@@ -365,6 +368,7 @@ function QueueRowList({
                                     key={`${song.uuid}-${qi}`}
                                     data-qi={qi}
                                     data-dpos={dpos}
+                                    data-queue-song={song.uuid}
                                     data-unsaved={unsaved ? 'true' : undefined}
                                     style={{ height: QUEUE_ROW_H }}
                                     className={`flex items-center gap-3 min-w-0 overflow-hidden ${s.px} border-t-2 border-b-2 transition-colors select-none ${isDropTarget ? 'border-t-sky-500' : 'border-t-transparent'} ${isDropAfter ? 'border-b-sky-500' : 'border-b-transparent'} ${isBeingDragged ? 'opacity-40' : unsaved ? 'opacity-50' : ''} ${isActive ? s.activeRow : s.hoverRow}`}
@@ -543,9 +547,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         const q = queueRef.current
         // Always pin currentIdx first so the queue display starts at the selected song
         const rest = seededShuffle(q.map((_, i) => i).filter(i => i !== currentIdx), seed)
-        const order = currentIdx >= 0 ? [currentIdx, ...rest] : rest
+        const { order, pos } = pinPlayNext(currentIdx >= 0 ? [currentIdx, ...rest] : rest, currentIdx, manualNextRef.current.length)
         shuffleOrderRef.current = order
-        shufflePosRef.current = 0
+        shufflePosRef.current = pos
         setShuffleOrder([...order])
     }
 
@@ -1013,10 +1017,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         const q = [...queueRef.current]
         // Clamped because splice clamps: an index past the end would put the song
         // last in the queue but leave the shuffle order naming a slot that is not there.
-        const insertAt = Math.min(queueIndexRef.current + 1 + manualNextRef.current.length, q.length)
+        const insertAt = Math.min(queueIndexRef.current + 1, q.length)
         q.splice(insertAt, 0, song)
         queueRef.current = q
-        manualNextRef.current.push(song)
+        manualNextRef.current.unshift(song)
         setManualNextIds(new Set(manualNextRef.current.map(s => s.uuid)))
         setQueue([...q])
         // Keep shuffleOrder in sync without reseeding: shift ≥insertAt indices up,
@@ -1033,6 +1037,38 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
             const afterName = queueRef.current[queueIndexRef.current]?.properties?.trackName
             showToast(afterName ? `Playing after ${afterName}` : 'Added to queue')
         }
+    }
+
+    function queueSongs(songs: PlayableSong[], position: QueuePosition) {
+        const next = applyQueueSongs({
+            queue: queueRef.current,
+            index: queueIndexRef.current,
+            manualNext: manualNextRef.current,
+            shuffle: shuffleRef.current,
+            order: shuffleOrderRef.current,
+            shufflePos: shufflePosRef.current,
+        }, songs, position)
+        if (next.added.length === 0) {
+            if (songs.length > 0) showToast('already playing')
+            return
+        }
+        queueRef.current = next.queue
+        queueIndexRef.current = next.index
+        manualNextRef.current = next.manualNext
+        setManualNextIds(new Set(next.manualNext.map(s => s.uuid)))
+        setQueue([...next.queue])
+        if (shuffleRef.current && shuffleOrderRef.current.length > 0) {
+            shuffleOrderRef.current = next.order
+            shufflePosRef.current = next.shufflePos
+            setShuffleOrder([...next.order])
+        }
+        scheduleSave()
+        queueBulkInsert(next.added, position).catch(() => {})
+        const n = next.added.length
+        const what = n === 1 ? (next.added[0].properties?.trackName ?? '1 song') : `${n} songs`
+        if (position === 'last') { showToast(`${what} added to the end of the queue`); return }
+        const after = next.queue[next.queue.indexOf(next.added[0]) - 1]?.properties?.trackName
+        showToast(after ? `${what} playing after ${after}` : `${what} added to the queue`)
     }
 
     function playNow(song: PlayableSong) {
@@ -1060,8 +1096,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         if (index <= currentIdx) queueIndexRef.current = Math.max(-1, currentIdx - 1)
         setQueue([...q])
         // A manually queued song that leaves the queue leaves the manual list too:
-        // the count sets where the next "play next" lands, so a stale entry puts
-        // it a slot too far.
+        // the count says how many songs after the current one were queued by hand.
         if (songId && manualNextRef.current.some(s => s.uuid === songId)) {
             manualNextRef.current = manualNextRef.current.filter(s => s.uuid !== songId)
             setManualNextIds(new Set(manualNextRef.current.map(s => s.uuid)))
@@ -1496,8 +1531,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
                 if (shuffleSeedRef.current !== null && order.length === q.length && currentUuid) {
                     const newPos = order.findIndex(idx => q[idx]?.uuid === currentUuid)
                     if (newPos >= 0) {
-                        shufflePosRef.current = newPos
-                        setShuffleOrder([...order])
+                        const pinned = pinPlayNext(order, queueIndexRef.current, manualNextRef.current.length)
+                        shuffleOrderRef.current = pinned.order
+                        shufflePosRef.current = pinned.pos
+                        setShuffleOrder([...pinned.order])
                     } else {
                         generateShuffleOrder()
                     }
@@ -2040,7 +2077,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         playerStore.set({ current, isPlaying, queue, shuffle, repeat, playContext })
     }, [playerStore, current, isPlaying, queue, shuffle, repeat, playContext])
     const latestActions = useRef<PlayerActions>(null as unknown as PlayerActions)
-    latestActions.current = { play, pause, resume, skipNext, skipPrev, toggleShuffle, toggleRepeat, insertNext, playNow, removeFromQueue, reorderQueue, onLibraryAdd, onLibraryRemove }
+    latestActions.current = { play, pause, resume, skipNext, skipPrev, toggleShuffle, toggleRepeat, insertNext, queueSongs, playNow, removeFromQueue, reorderQueue, onLibraryAdd, onLibraryRemove }
     const [actions] = useState<PlayerActions>(() => ({
         play: (...a) => latestActions.current.play(...a),
         pause: () => latestActions.current.pause(),
@@ -2050,6 +2087,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         toggleShuffle: () => latestActions.current.toggleShuffle(),
         toggleRepeat: () => latestActions.current.toggleRepeat(),
         insertNext: (...a) => latestActions.current.insertNext(...a),
+        queueSongs: (...a) => latestActions.current.queueSongs(...a),
         playNow: (...a) => latestActions.current.playNow(...a),
         removeFromQueue: (...a) => latestActions.current.removeFromQueue(...a),
         reorderQueue: (...a) => latestActions.current.reorderQueue(...a),

@@ -331,6 +331,72 @@ test.describe('library page', () => {
         }, { timeout: 5000 }).toBe(true)
     })
 
+    test('albums view: one card per server album', async ({ page }) => {
+        const api = await apiLoginAs(LIBRARY_USERNAME, LIBRARY_PASSWORD)
+        const res = await api.get(`${API_V1}/songs/library`)
+        const songs: { album_id?: string | null; properties: unknown }[] = res.ok() ? await res.json() : []
+        await api.dispose()
+        const withProps = songs.filter(s => s.properties)
+        test.skip(withProps.length === 0, 'empty library')
+        const expected = new Set(withProps.map(s => s.album_id ?? 'unknown')).size
+
+        await page.goto(routes.libraryAlbums)
+        await expect(page.locator('[data-album-id]').first()).toBeVisible({ timeout: 10000 })
+        await expect(page.locator('[data-album-id]')).toHaveCount(expected)
+    })
+
+    test('an old ?album= link (iTunes ID or name::artist) still finds its album', async ({ page }) => {
+        type P = { collectionId?: string; collectionName?: string; artistName?: string; collectionArtistName?: string }
+        const api = await apiLoginAs(LIBRARY_USERNAME, LIBRARY_PASSWORD)
+        const res = await api.get(`${API_V1}/songs/library`)
+        const songs: { album_id?: string | null; properties: P | null }[] = res.ok() ? await res.json() : []
+        await api.dispose()
+        const old = songs.find(s => s.album_id && s.properties?.collectionName)
+        test.skip(!old, 'no song on an album in the e2e library')
+        const p = old!.properties!
+        const oldKey = p.collectionId || `${p.collectionName}::${p.collectionArtistName || p.artistName || ''}`
+
+        await page.goto(`${routes.libraryAlbums}&album=${encodeURIComponent(oldKey)}`)
+        const target = page.locator(`[data-album-id="${old!.album_id}"]`).first()
+        await expect(target).toBeVisible({ timeout: 10000 })
+        await expect.poll(() =>
+            target.evaluate(el => (el as HTMLElement).dataset.animated)
+        , { timeout: 10000 }).toBe('once')
+    })
+
+    test('play all starts on the first song with shuffle off, and on a random one with shuffle on', async ({ page }) => {
+        const lib = new LibraryPage(page)
+        const player = new PlayerBar(page)
+        await lib.goto()
+        await lib.waitForSongs()
+        const cards = page.getByTestId('song-card')
+        test.skip(await cards.count() < 4, 'library too small to tell a random start from the first')
+        const firstCardText = (await cards.first().textContent()) ?? ''
+        const names = await cards.allTextContents()
+
+        await lib.playAllBtn.click()
+        await player.waitForBar()
+        await player.ensureShuffleOff()
+        await lib.playAllBtn.click()
+        await expect.poll(async () => firstCardText.includes(await player.getTrackName())).toBe(true)
+
+        await player.shuffle.click()
+        await expect(player.shuffle).toHaveAttribute('aria-pressed', 'true')
+        try {
+            const starts = new Set<string>()
+            for (let i = 0; i < 6; i++) {
+                await lib.playAllBtn.click()
+                const name = await player.getTrackName()
+                expect(names.some(n => n.includes(name)), `"${name}" is in the library`).toBe(true)
+                starts.add(name)
+            }
+            expect(starts.size, 'six shuffled starts all landed on one song').toBeGreaterThan(1)
+        } finally {
+            await player.shuffle.click()
+            await expect(player.shuffle).toHaveAttribute('aria-pressed', 'false')
+        }
+    })
+
     // === Letter rail active-letter highlight ===
 
     test('letter rail highlights first present letter on initial load', async ({ page }) => {

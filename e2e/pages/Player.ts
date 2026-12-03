@@ -41,6 +41,12 @@ export class PlayerBar {
         await expect(this.trackName).not.toBeEmpty({ timeout })
     }
 
+    /** Turn shuffle off if a saved state left it on (play-everything then starts on the first song). */
+    async ensureShuffleOff() {
+        if (await this.shuffle.getAttribute('aria-pressed') === 'true') await this.shuffle.click()
+        await expect(this.shuffle).toHaveAttribute('aria-pressed', 'false')
+    }
+
     async getTrackName() {
         return (await this.trackName.textContent())?.trim() ?? ''
     }
@@ -56,6 +62,13 @@ export class PlayerBar {
 
     queueRows() {
         return this.page.locator('[data-qi]')
+    }
+
+    /** The queue panel's songs, top to bottom as shown. */
+    async queueSongIds() {
+        const rows = await this.page.locator('[data-queue-song]').evaluateAll(els =>
+            els.map(el => [Number(el.getAttribute('data-dpos')), el.getAttribute('data-queue-song')!] as const))
+        return rows.sort((a, b) => a[0] - b[0]).map(r => r[1])
     }
 
     queueDragHandle(row: Locator) {

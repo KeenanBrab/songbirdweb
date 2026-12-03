@@ -272,6 +272,9 @@ test.describe('player bar', () => {
 
         await lib.playAllBtn.click()
         await player.waitForBar()
+        // With shuffle on, play all starts on a random song; this checks the first.
+        await player.ensureShuffleOff()
+        await lib.playAllBtn.click()
 
         const contextLink = player.contextLink(/from library/i)
         await expect(contextLink).toBeVisible({ timeout: 5000 })
@@ -317,7 +320,7 @@ test.describe('player bar', () => {
         const modal = lib.albumModal()
         await expect(modal).toBeVisible({ timeout: 3000 })
 
-        await modal.getByRole('button').filter({ has: page.locator('svg') }).last().click()
+        await modal.getByRole('button', { name: 'Close' }).click()
         await expect(modal).not.toBeVisible({ timeout: 3000 })
     })
 
@@ -363,17 +366,21 @@ test.describe('player bar', () => {
         await lib.goto()
         await lib.waitForSongs()
 
+        const library = (await (await api.get(`${API_V1}/songs/library`)).json()) as { uuid: string; properties: { trackName: string } }[]
+        const nameOf = new Map(library.map(x => [x.uuid, x.properties?.trackName]))
         await lib.playAllBtn.click()
         await player.waitForBar()
-        const trackBefore = await player.getTrackName()
-        expect(trackBefore).toBeTruthy()
 
+        // Read the track once the server holds what the screen shows: the bar can
+        // show the restored song for a moment before play all lands.
+        let trackBefore = ''
         await expect.poll(async () => {
             const r = await api.get(`${API_V1}/player/state`)
-            if (!r.ok()) return null
+            if (!r.ok()) return false
             const body = await r.json()
-            return body?.current_song_uuid
-        }, { timeout: 10000 }).toBeTruthy()
+            trackBefore = await player.getTrackName()
+            return !!trackBefore && nameOf.get(body?.current_song_uuid) === trackBefore
+        }, { timeout: 10000 }).toBe(true)
 
         await page.reload()
 
