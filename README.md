@@ -86,7 +86,9 @@ The Dockerfile uses the Next.js standalone output and runs as a non-root user on
 
 **Share links**: A song, an album or a playlist can be shared by a time-limited link (a song 7 days; an album or playlist 1 day, public songs only). The recipient visits `/share/<token>` without logging in: track info and a download, and for a collection a download per song or all as a zip. Signed in, the same link opens a pop-up to play it, add its songs to the library, or save a copy of the playlist.
 
-**Admin**: `/admin` is accessible only to users with `role=admin`. It lists all users and allows changing roles, toggling active status, and deleting accounts.
+**Albums**: Download → by album lists the albums on songbird and then iTunes' albums, each with one count row ("2 in library · 9 on songbird · 11 songs") and a thin bar in the player's colours; the album page header uses the same row. Spellings of one album ("Rumours", "RUMOURS.", "The Album - EP") land on one album: the API decides, and the editor's album box offers the existing album instead of "Create" for such a spelling.
+
+**Admin**: `/admin` is accessible only to users with `role=admin`. It lists all users and allows changing roles, toggling active status, and deleting accounts. On an album page an admin can "merge into…" another album: its songs and share links move there, it is deleted, and its old address opens the survivor.
 
 ## Release order
 

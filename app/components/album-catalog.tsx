@@ -104,7 +104,7 @@ export default function AlbumCatalog({ albumId, itunesId }: { albumId: string; i
 
     // The largest total anything claims, never less than the rows below.
     const knownCount = match?.track_count || album.track_count
-    const trackCount = knownCount || match ? Math.max(knownCount ?? 0, tracks.length) : null
+    const trackCount = (knownCount || match) ? Math.max(knownCount ?? 0, tracks.length) : null
 
     const songSearch = `${routes.downloadSong}?${new URLSearchParams({ query: songSearchText(data.album.name, data.album.artist), mode: 'song', limit: '10' })}`
 

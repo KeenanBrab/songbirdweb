@@ -178,7 +178,7 @@ test.describe('admin page', () => {
             await box.getByRole('option').click()
 
             await expect(page).toHaveURL(new RegExp(`album=${b.albumId}`), { timeout: 10000 })
-            expect(asked).toBe(`Merge '${away}' into '${kept}'? Songs and share links move to '${kept}'. This can't be undone.`)
+            expect(asked).toBe(`Merge '${away}' by Merge Band into '${kept}' by Merge Band? Songs and share links move to '${kept}'. This can't be undone.`)
             await expect(page.getByTestId('album-catalog').getByTestId('album-count')).toContainText('2 songs', { timeout: 10000 })
 
             await page.goto(`${routes.downloadAlbum}?album=${a.albumId}`)

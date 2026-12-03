@@ -45,7 +45,8 @@ export default function AlbumMerge({ album }: { album: AlbumResult }) {
                 existingOnly={except}
                 onPick={(choice, into) => {
                     if (!('id' in choice)) return
-                    if (confirm(`Merge '${album.name}' into '${into.name}'? Songs and share links move to '${into.name}'. This can't be undone.`)) merge.mutate(choice.id)
+                    const by = (artist: string) => (artist ? ` by ${artist}` : '')
+                    if (confirm(`Merge '${album.name}'${by(album.artist)} into '${into.name}'${by(into.artist)}? Songs and share links move to '${into.name}'. This can't be undone.`)) merge.mutate(choice.id)
                 }}
             />
             <button type="button" onClick={() => setPicking(false)} disabled={merge.isPending} className="text-xs text-gray-400 hover:text-sky-500 pt-1">

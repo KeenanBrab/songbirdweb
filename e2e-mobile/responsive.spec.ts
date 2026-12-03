@@ -1,6 +1,6 @@
 import { test, expect } from '../e2e/fixtures/test'
 import { login, apiLogin, pickFirstLibrarySong, API_V1 } from '../e2e/helpers'
-import { LibraryPage, PlayerBar } from '../e2e/pages'
+import { DownloadPage, LibraryPage, PlayerBar } from '../e2e/pages'
 
 const LIBRARY = '/library'
 
@@ -177,5 +177,37 @@ test.describe('mobile responsive behaviors', () => {
     expect(count.y).toBeGreaterThanOrEqual(artist.y + artist.height)
     expect(count.height).toBeLessThan(30)
     expect(bar.x + bar.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+  })
+
+  test('album search: the counts and bar of both lists fit the screen', async ({ page }) => {
+    const api = await apiLogin()
+    const lib = await (await api.get(`${API_V1}/songs/library`)).json()
+    await api.dispose()
+    const song = lib.find((s: { album?: unknown }) => s.album)
+    expect(song, 'a seed song on an album').toBeTruthy()
+    const store = { artistName: 'A Band With A Rather Long Name', collectionName: 'Phone Album', trackCount: 12, collectionId: 4444 }
+    await page.route('**/v1/properties/itunes*', route => route.fulfill({ json: [store] }))
+    await page.route('**/v1/albums/match', route => route.fulfill({ json: { matches: [{ provider_id: '4444', album_id: song.album_id, song_count: 3, in_library_count: 1 }] } }))
+    const dl = new DownloadPage(page)
+    const search = async (q: string) => {
+      await dl.goto()
+      await dl.albumBtn.click()
+      await page.getByTestId('download-search').fill(q)
+    }
+    const width = page.viewportSize()!.width
+    const server = page.locator(`[data-server-album="${song.album_id}"]`)
+    await search(song.album.name)
+    for (const row of [server, page.getByTestId('itunes-results').getByRole('button').filter({ hasText: 'Phone Album' })]) {
+      if (row !== server) {
+        await search('phone album')
+        await page.getByRole('button', { name: 'search iTunes for "phone album" →' }).click()
+      }
+      const count = row.getByTestId('album-count')
+      await expect(count).toBeVisible({ timeout: 10000 })
+      const box = (await count.boundingBox())!
+      const bar = (await row.getByTestId('album-bar').boundingBox())!
+      expect(box.x + box.width).toBeLessThanOrEqual(width)
+      expect(bar.x + bar.width).toBeLessThanOrEqual(width)
+    }
   })
 })
