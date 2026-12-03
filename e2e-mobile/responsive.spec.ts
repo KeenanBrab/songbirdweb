@@ -162,7 +162,7 @@ test.describe('mobile responsive behaviors', () => {
     }
   })
 
-  test('album page: the counts and bar sit on their own line and fit the screen', async ({ page }) => {
+  test('album page: the counts sit on their own line and fit the screen', async ({ page }) => {
     const api = await apiLogin()
     const lib = await (await api.get(`${API_V1}/songs/library`)).json()
     await api.dispose()
@@ -173,13 +173,12 @@ test.describe('mobile responsive behaviors', () => {
     await expect(header.getByTestId('album-count')).toBeVisible({ timeout: 10000 })
     const artist = (await header.getByRole('paragraph').first().boundingBox())!
     const count = (await header.getByTestId('album-count').boundingBox())!
-    const bar = (await header.getByTestId('album-bar').boundingBox())!
     expect(count.y).toBeGreaterThanOrEqual(artist.y + artist.height)
     expect(count.height).toBeLessThan(30)
-    expect(bar.x + bar.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+    expect(count.x + count.width).toBeLessThanOrEqual(page.viewportSize()!.width)
   })
 
-  test('album search: the counts and bar of both lists fit the screen', async ({ page }) => {
+  test('album search: the counts of both lists fit the screen', async ({ page }) => {
     const api = await apiLogin()
     const lib = await (await api.get(`${API_V1}/songs/library`)).json()
     await api.dispose()
@@ -205,9 +204,7 @@ test.describe('mobile responsive behaviors', () => {
       const count = row.getByTestId('album-count')
       await expect(count).toBeVisible({ timeout: 10000 })
       const box = (await count.boundingBox())!
-      const bar = (await row.getByTestId('album-bar').boundingBox())!
       expect(box.x + box.width).toBeLessThanOrEqual(width)
-      expect(bar.x + bar.width).toBeLessThanOrEqual(width)
     }
   })
 })

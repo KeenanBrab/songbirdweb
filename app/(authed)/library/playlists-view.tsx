@@ -12,6 +12,7 @@ import {
     FaHeadphones, FaHeart, FaStar, FaList, FaFire, FaBolt, FaGlobe, FaDrum, FaGuitar,
 } from 'react-icons/fa'
 import { routes } from '../../lib/routes'
+import ConfirmDialog from '../../components/confirm-dialog'
 import SongPickerModal, { PickerSong } from '../../components/song-picker-modal'
 import CollectionSongRow, { COLLECTION_ROW_H } from '../../components/collection-song-row'
 import CollectionMenu, { CollectionHeaderActions, CardMenuButton, useCardMenu, type MenuPos } from '../../components/collection-menu'
@@ -108,6 +109,7 @@ export default function PlaylistsView({
     const [renameIcon, setRenameIcon] = useState('music')
 
     // card / header menu; songs is null while they load
+    const [deleting, setDeleting] = useState<{ playlist: Playlist, open: boolean } | null>(null)
     const [menu, setMenu] = useState<{ pl: Playlist; pos: MenuPos; songs: PlaylistSong[] | null; header: boolean } | null>(null)
 
     async function openModal(pl: Playlist) {
@@ -158,12 +160,17 @@ export default function PlaylistsView({
         setRenaming(true)
     }
 
-    async function handleDelete() {
+    function handleDelete() {
         if (!modalPlaylist) return
-        if (!confirm(`Delete "${modalPlaylist.name}"?`)) return
+        setDeleting({ playlist: modalPlaylist, open: true })
+    }
+
+    async function confirmDelete() {
+        if (!deleting) return
+        setDeleting(null)
         try {
-            await deletePlaylist(modalPlaylist.id)
-            closeModal()
+            await deletePlaylist(deleting.playlist.id)
+            if (deleting.open) closeModal()
             onRefresh()
         } catch {}
     }
@@ -189,9 +196,8 @@ export default function PlaylistsView({
         setRenaming(true)
     }
 
-    async function deleteFromMenu(pl: Playlist) {
-        if (!confirm(`Delete "${pl.name}"?`)) return
-        try { await deletePlaylist(pl.id); onRefresh() } catch {}
+    function deleteFromMenu(pl: Playlist) {
+        setDeleting({ playlist: pl, open: false })
     }
 
     async function handleRemove(idsToRemove: string[]) {
@@ -381,6 +387,16 @@ export default function PlaylistsView({
                 }}
             />
 
+            {deleting && (
+                <ConfirmDialog
+                    title="Delete playlist?"
+                    message={`Delete "${deleting.playlist.name}"? This can't be undone.`}
+                    confirmLabel="Yes, delete"
+                    onConfirm={() => { void confirmDelete() }}
+                    onCancel={() => setDeleting(null)}
+                />
+            )}
+
             {menu && (
                 <CollectionMenu
                     pos={menu.pos}
@@ -390,11 +406,11 @@ export default function PlaylistsView({
                     share={{ kind: 'playlist', id: menu.pl.id }}
                     after={menu.header ? [
                         { label: 'Rename', onSelect: openRename },
-                        { label: 'Delete', danger: true, onSelect: () => { void handleDelete() } },
+                        { label: 'Delete', danger: true, onSelect: handleDelete },
                     ] : [
                         { label: 'Rename', onSelect: () => { void startRename(menu.pl) } },
                         { label: 'Open', onSelect: () => { void openModal(menu.pl) } },
-                        { label: 'Delete', danger: true, onSelect: () => { void deleteFromMenu(menu.pl) } },
+                        { label: 'Delete', danger: true, onSelect: () => deleteFromMenu(menu.pl) },
                     ]}
                 />
             )}

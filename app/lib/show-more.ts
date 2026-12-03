@@ -32,25 +32,16 @@ export interface AlbumCounts {
 const songs = (n: number) => `${n} ${n === 1 ? 'song' : 'songs'}`
 
 /**
- * An album row's words and bar: how much of it is in your library, how much more
- * is on songbird, and what songbird lacks. The bar's parts are fractions of the
- * whole.
+ * An album row's two lines: how many songs the album has, when known, then how
+ * many are in your library and on songbird.
  */
 export function albumRow({ inLibrary, onSongbird, trackCount }: AlbumCounts) {
     const total = Math.max(trackCount ?? 0, onSongbird)
     const mine = Math.min(inLibrary, total)
-    let parts: (string | false)[]
-    if (onSongbird === 0) parts = ['not on songbird yet', total > 0 && songs(total)]
-    else if (!trackCount) parts = [mine > 0 && `${mine} in library`, songs(total)]
-    else if (mine === total) parts = ['✓ in library', songs(total)]
-    else parts = [mine > 0 && `${mine} in library`, `${onSongbird} on songbird`, songs(total)]
-    const share = (n: number) => (total ? n / total : 0)
-    return {
-        text: parts.filter(Boolean).join(' · '),
-        bar: {
-            library: share(mine),
-            songbird: share(onSongbird - mine),
-            missing: total ? share(total - onSongbird) : 1,
-        },
-    }
+    let counts: string
+    if (onSongbird === 0) counts = 'none on songbird yet'
+    else if (trackCount && mine === total) counts = '✓ all in your library'
+    else counts = [mine > 0 && `${mine} in your library`, `${onSongbird} on songbird`].filter(Boolean).join(' · ')
+    // Without a track count, what songbird has says nothing about the album's length.
+    return { total: trackCount ? songs(total) : null, counts }
 }

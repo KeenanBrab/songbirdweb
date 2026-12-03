@@ -12,7 +12,7 @@ export default function Album({ album, match, matched, selected, onClick }: { al
                         <AlbumRow inLibrary={match?.in_library_count ?? 0} onSongbird={match?.song_count ?? 0} trackCount={album.trackCount} />
                     ) : (
                         // What songbird has isn't known (yet, or the check failed).
-                        <span className="block text-sm text-gray-500">{`${album.trackCount} songs`}</span>
+                        <span className="block text-sm text-gray-500" data-testid="album-total">{`${album.trackCount} songs`}</span>
                     )}
                 </div>
             </div>

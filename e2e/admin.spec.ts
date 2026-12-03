@@ -173,13 +173,13 @@ test.describe('admin page', () => {
             const box = page.getByTestId('album-merge-picker')
             await box.getByRole('combobox').fill(kept)
             await expect(box.getByRole('option')).toHaveCount(1)
-            let asked = ''
-            page.once('dialog', dialog => { asked = dialog.message(); dialog.accept() })
             await box.getByRole('option').click()
+            const asked = page.getByTestId('confirm-dialog')
+            await expect(asked).toContainText(`Merge '${away}' by Merge Band into '${kept}' by Merge Band? Songs and share links move to '${kept}'. This can't be undone.`)
+            await asked.getByRole('button', { name: 'Yes, merge' }).click()
 
             await expect(page).toHaveURL(new RegExp(`album=${b.albumId}`), { timeout: 10000 })
-            expect(asked).toBe(`Merge '${away}' by Merge Band into '${kept}' by Merge Band? Songs and share links move to '${kept}'. This can't be undone.`)
-            await expect(page.getByTestId('album-catalog').getByTestId('album-count')).toContainText('2 songs', { timeout: 10000 })
+            await expect(page.getByTestId('album-catalog').getByTestId('song-card')).toHaveCount(2, { timeout: 10000 })
 
             await page.goto(`${routes.downloadAlbum}?album=${a.albumId}`)
             await expect(page).toHaveURL(new RegExp(`album=${b.albumId}`), { timeout: 10000 })

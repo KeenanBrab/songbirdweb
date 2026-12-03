@@ -35,37 +35,34 @@ describe('iTunes show more', () => {
 describe('album row', () => {
     const row = (inLibrary: number, onSongbird: number, trackCount: number | null) => albumRow({ inLibrary, onSongbird, trackCount })
 
-    it('says what is yours, on songbird and on the album', () => {
-        expect(row(2, 9, 11).text).toBe('2 in library · 9 on songbird · 11 songs')
-        expect(row(2, 8, 16).bar).toEqual({ library: 0.125, songbird: 0.375, missing: 0.5 })
+    it('says how long the album is, then what is yours and on songbird', () => {
+        expect(row(2, 9, 11)).toEqual({ total: '11 songs', counts: '2 in your library · 9 on songbird' })
     })
 
-    it('drops "in library" when you have none', () => {
-        expect(row(0, 9, 11).text).toBe('9 on songbird · 11 songs')
+    it('drops "in your library" when you have none', () => {
+        expect(row(0, 9, 11).counts).toBe('9 on songbird')
     })
 
     it('ticks only a whole album', () => {
-        expect(row(11, 11, 11).text).toBe('✓ in library · 11 songs')
-        expect(row(10, 11, 11).text).toBe('10 in library · 11 on songbird · 11 songs')
-        expect(row(1, 1, 1).text).toBe('✓ in library · 1 song')
+        expect(row(11, 11, 11)).toEqual({ total: '11 songs', counts: '✓ all in your library' })
+        expect(row(10, 11, 11).counts).toBe('10 in your library · 11 on songbird')
+        expect(row(1, 1, 1)).toEqual({ total: '1 song', counts: '✓ all in your library' })
     })
 
     it('says when songbird has none of it', () => {
-        expect(row(0, 0, 11)).toEqual({ text: 'not on songbird yet · 11 songs', bar: { library: 0, songbird: 0, missing: 1 } })
+        expect(row(0, 0, 11)).toEqual({ total: '11 songs', counts: 'none on songbird yet' })
     })
 
     it('invents no total, and so no tick, without a track count', () => {
-        expect(row(2, 9, null).text).toBe('2 in library · 9 songs')
-        expect(row(4, 4, null).text).toBe('4 in library · 4 songs')
-        expect(row(0, 1, null).text).toBe('1 song')
-        expect(row(1, 4, null).bar).toEqual({ library: 0.25, songbird: 0.75, missing: 0 })
+        expect(row(1, 1, null)).toEqual({ total: null, counts: '1 in your library · 1 on songbird' })
+        expect(row(0, 4, null)).toEqual({ total: null, counts: '4 on songbird' })
     })
 
     it('takes the larger total when songbird has more than the album says', () => {
-        expect(row(0, 12, 10)).toEqual({ text: '12 on songbird · 12 songs', bar: { library: 0, songbird: 1, missing: 0 } })
+        expect(row(0, 12, 10)).toEqual({ total: '12 songs', counts: '12 on songbird' })
     })
 
     it('copes with nothing at all', () => {
-        expect(row(0, 0, null)).toEqual({ text: 'not on songbird yet', bar: { library: 0, songbird: 0, missing: 1 } })
+        expect(row(0, 0, null)).toEqual({ total: null, counts: 'none on songbird yet' })
     })
 })

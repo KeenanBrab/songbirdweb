@@ -10,6 +10,7 @@ import {
   addToLibrary, removeFromLibrary, restoreSong, fetchSongById, removeServerOfflineSong, uploadSongArtwork, API_V1,
   fetchSongEligibility, SongEligibility, isLosslessEligible, type AlbumChoice,
 } from '../lib/data'
+import ConfirmDialog from './confirm-dialog'
 import AlbumPicker from './album-picker'
 import { uncacheSong, cacheSong } from '../lib/offline'
 import { FaPlay, FaPause, FaTimes, FaUndo, FaRedo, FaTrash, FaCut, FaChevronDown } from 'react-icons/fa'
@@ -3049,41 +3050,17 @@ export default function EditorModal({
 
       {/* restore confirm overlay */}
       {restoreConfirm && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4"
-          onClick={() => setRestoreConfirm(null)}
-        >
-          <div
-            className="bg-surface border border-gray-200 dark:border-gray-700 rounded-2xl shadow-2xl max-w-sm w-full p-6 flex flex-col gap-4"
-            onClick={e => e.stopPropagation()}
-          >
-            <div>
-              <p className="font-semibold text-base">
-                {restoreConfirm === 'original' ? 'Restore original?' : 'Revert to last save?'}
-              </p>
-              <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                {restoreConfirm === 'original'
-                  ? 'This removes your edited version from the library and restores the original. Your edits will be lost.'
-                  : 'This reverts to your previous saved edit. The current version will be removed from the library.'}
-              </p>
-            </div>
-            <div className="flex items-center gap-3 justify-end">
-              <button
-                onClick={() => setRestoreConfirm(null)}
-                className="px-3 py-1.5 text-sm text-gray-500 hover:text-gray-400 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={restoreConfirm === 'original' ? handleRestoreOriginal : handleRevertLastSave}
-                disabled={restoring}
-                className="px-4 py-1.5 bg-red-500 hover:bg-red-400 text-white rounded-full text-sm font-medium transition-colors disabled:opacity-40"
-              >
-                {restoring ? 'Restoring…' : restoreConfirm === 'original' ? 'Yes, restore' : 'Yes, revert'}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title={restoreConfirm === 'original' ? 'Restore original?' : 'Revert to last save?'}
+          message={restoreConfirm === 'original'
+            ? 'This removes your edited version from the library and restores the original. Your edits will be lost.'
+            : 'This reverts to your previous saved edit. The current version will be removed from the library.'}
+          confirmLabel={restoreConfirm === 'original' ? 'Yes, restore' : 'Yes, revert'}
+          busy={restoring}
+          busyLabel="Restoring…"
+          onConfirm={restoreConfirm === 'original' ? handleRestoreOriginal : handleRevertLastSave}
+          onCancel={() => setRestoreConfirm(null)}
+        />
       )}
 
     </div>
