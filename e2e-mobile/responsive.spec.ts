@@ -179,6 +179,12 @@ test.describe('mobile responsive behaviors', () => {
     const actions = (await header.getByTestId('album-actions').boundingBox())!
     expect(actions.x + actions.width).toBeLessThanOrEqual(page.viewportSize()!.width)
   })
+})
+
+test.describe('mobile album search', () => {
+  // WebKit sends a request the service worker handles past page.route, so the mocks below need it off.
+  test.use({ serviceWorkers: 'block' })
+  test.beforeEach(async ({ page }) => { await login(page) })
 
   test('album search: the counts of both lists fit the screen', async ({ page }) => {
     const api = await apiLogin()
