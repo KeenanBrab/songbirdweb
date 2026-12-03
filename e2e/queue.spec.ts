@@ -826,7 +826,7 @@ test.describe('player queue', () => {
 
             await card.click({ button: 'right' })
             const remove = menu.getByRole('button', { name: /Remove offline/ })
-            await expect(remove).toContainText('un-saves these songs everywhere')
+            await expect(remove).toHaveText('Remove offline')
             await remove.click()
             await expect.poll(async () => (await serverOffline()).filter(id => albumSongs.includes(id)).length,
                 { timeout: 30000 }).toBe(0)

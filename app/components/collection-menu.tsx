@@ -18,7 +18,6 @@ export interface MenuItem {
     onSelect?: () => void
     /** A sub-list shown under the item when it is picked (Add to playlist). */
     children?: MenuItem[]
-    hint?: string
     danger?: boolean
     disabled?: boolean
 }
@@ -101,7 +100,6 @@ export default function CollectionMenu({ pos, onClose, songs, source, share, bef
                             className={`${itemClass} ${item.danger ? 'text-red-500' : ''}`}
                         >
                             {item.label}
-                            {item.hint && <span className="block text-xs text-gray-400 whitespace-normal">{item.hint}</span>}
                         </button>
                         {item.children && openChild === item.label && (
                             <div className="border-t border-gray-100 dark:border-gray-700">
@@ -156,7 +154,7 @@ function useCollectionItems(
         { label: 'Play next', disabled: playable.length === 0, onSelect: () => queueSongs(playable, 'next') },
         { label: 'Play last', disabled: playable.length === 0, onSelect: () => queueSongs(playable, 'last') },
         allSaved
-            ? { label: 'Remove offline', hint: 'un-saves these songs everywhere', onSelect: () => { void removeOffline() } }
+            ? { label: 'Remove offline', onSelect: () => { void removeOffline() } }
             : {
                 label: 'Save offline',
                 disabled: !online || savingAll || songs.length === 0,
@@ -164,7 +162,6 @@ function useCollectionItems(
             },
         ...(share ? [{
             label: 'Copy share link',
-            hint: 'public songs only · expires in a day',
             disabled: !online,
             onSelect: () => { void copyShareLink(share) },
         }] : []),
