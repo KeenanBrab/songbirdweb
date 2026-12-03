@@ -19,7 +19,7 @@ import { FaX } from "react-icons/fa6";
  * `trackList`: an album's tracks, numbered, in columns by disc, missing ones marked. The list follows what it is given, except while a
  * download is open on one of its rows.
  */
-export default function Songs({ songs: initialSongs, label = 'iTunes Matches', trackList = false, source }: { songs: DownloadedSong[]; label?: string; trackList?: boolean; source?: { label: string; href: string; id: string } }) {
+export default function Songs({ songs: initialSongs, label = 'iTunes Matches', trackList = false, source, onDownloaded }: { songs: DownloadedSong[]; label?: string; trackList?: boolean; source?: { label: string; href: string; id: string }; onDownloaded?: (songId: string) => void }) {
     const isDesktop = useIsDesktop()
     const noActiveIndex = -1
     const [songs, setSongs] = useState<DownloadedSong[]>(initialSongs)
@@ -58,6 +58,8 @@ export default function Songs({ songs: initialSongs, label = 'iTunes Matches', t
     }, [activeIndex, status])
 
     const activeSong = activeIndex !== noActiveIndex ? songs[activeIndex] : undefined
+    // A song this list downloaded and tagged, until the download bar closes.
+    const downloadedRef = useRef<string | null>(null)
     const isDownloading = status === 'downloading' || status === 'tagging' || status === 'saving'
 
     function dismiss() {
@@ -66,6 +68,11 @@ export default function Songs({ songs: initialSongs, label = 'iTunes Matches', t
         setStatus('idle')
         setErrorMsg('')
         setReadySong(null)
+        if (downloadedRef.current) {
+            const songId = downloadedRef.current
+            downloadedRef.current = null
+            onDownloaded?.(songId)
+        }
     }
 
     async function handleAddToLibrary() {
@@ -117,6 +124,7 @@ export default function Songs({ songs: initialSongs, label = 'iTunes Matches', t
             const tagged = await tagSong(songId, song.properties)
             if (!tagged) { setStatus('error'); setErrorMsg('tagging failed'); return }
             const updated = { ...song, songId }
+            downloadedRef.current = songId
             setSongs(prev => prev.map((s, i) => i === activeIndex ? updated : s))
             setReadySong(updated)
             queryClient.invalidateQueries({ queryKey: ['index-search'] })

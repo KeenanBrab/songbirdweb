@@ -599,4 +599,22 @@ test.describe('download page', () => {
         await expect(card.getByTestId('album-count')).toHaveText('none on songbird yet', { timeout: 10000 })
         await expect(card.getByTestId('album-total')).toHaveText('7 songs')
     })
+
+    test('an iTunes album with nothing on songbird is laid out as the album page, every track missing', async ({ page }) => {
+        const track = (n: number) => ({ trackName: `Nowhere ${n}`, artistName: 'Band', collectionName: 'Nowhere Album', collectionId: 4343, trackNumber: n, trackCount: 2, artworkUrl100: '', primaryGenreName: 'Pop', releaseDate: '2020-01-01' })
+        const store = { artistName: 'Band', collectionName: 'Nowhere Album', trackCount: 2, collectionId: 4343 }
+        await page.route('**/v1/properties/itunes*', route =>
+            route.fulfill({ json: route.request().url().includes('lookup=true') ? [track(2), track(1)] : [store] }))
+        await page.route('**/v1/albums/match', route => route.fulfill({ json: { matches: [] } }))
+        const dl = new DownloadPage(page)
+        await dl.gotoAlbumSearch('nowhere album')
+        await page.getByTestId('itunes-results').getByRole('button').filter({ hasText: 'Nowhere Album' }).click()
+        const album = page.getByTestId('store-album')
+        await expect(album.getByTestId('album-total')).toHaveText('2 songs', { timeout: 10000 })
+        await expect(album.getByTestId('album-count')).toHaveText('none on songbird yet')
+        await expect(page.getByTestId('album-results')).toHaveCount(0)
+        await expect(album.getByTestId('album-track')).toHaveText([/Nowhere 1[\s\S]*missing/, /Nowhere 2[\s\S]*missing/])
+        await album.getByTestId('song-card').first().click()
+        await expect(dl.urlInput()).toBeVisible()
+    })
 })

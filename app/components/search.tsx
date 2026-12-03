@@ -75,7 +75,8 @@ export default function Search() {
     const debounceSettled = text.trim() === debouncedText.trim()
     const internalResults: DownloadedSong[] = showResults ? (indexResults ?? []) : []
     const openAlbumId = searchParams.get('album')
-    const showAlbums = mode === 'album' && text.trim().length >= 1 && !openAlbumId
+    // An opened album, on songbird or only on iTunes, has the page to itself.
+    const showAlbums = mode === 'album' && text.trim().length >= 1 && !openAlbumId && !searchParams.get('lookup')
 
     function searchItunes() {
         inputRef.current?.form?.requestSubmit()
