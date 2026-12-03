@@ -1,6 +1,6 @@
 import { routes, editSongRoute } from './routes'
 import { test, expect, Page, Locator } from './fixtures/test'
-import { USERNAME, PASSWORD, login, ignoreError, apiLogin, apiLoginAs, API_V1, EDITOR_USERNAME, EDITOR_PASSWORD } from './helpers'
+import { USERNAME, PASSWORD, login, ignoreError, apiLogin, apiLoginAs, API_V1, EDITOR_USERNAME, EDITOR_PASSWORD, importTaggedSong, uniq } from './helpers'
 import { EditorPage } from './pages'
 import { execSync } from 'child_process'
 import * as fs from 'fs'
@@ -654,6 +654,33 @@ test.describe('editor modal — destructive flows', () => {
         await api.dispose()
         return row
     }
+
+    test('album picker: another spelling of an album offers that album, not a new one', async ({ page }) => {
+        const api = await apiLoginAs(EDITOR_USERNAME, EDITOR_PASSWORD)
+        const name = uniq('e2e-variant')
+        const song = await importTaggedSong(api, { title: `${name} one`, artist: 'Variant Band', album: name })
+        try {
+            await page.goto(editSongRoute(song.uuid))
+            const editor = new EditorPage(page)
+            await expect(editor.propertiesTab).toBeVisible({ timeout: 15000 })
+            await editor.propertiesTab.click()
+            const picker = editor.modal.getByRole('combobox', { name: 'Album' })
+
+            // The substring search finds nothing for this; the server still knows it.
+            await picker.fill(`The ${name}. - EP`)
+            const options = editor.modal.getByRole('option')
+            await expect(options).toHaveCount(1, { timeout: 10000 })
+            await expect(options).toContainText(name)
+            await expect(options).not.toContainText('Create')
+
+            const other = `${name} (Live)`
+            await picker.fill(other)
+            await expect(editor.modal.getByRole('option', { name: `Create '${other}'` })).toBeVisible()
+        } finally {
+            await api.delete(`${API_V1}/library/${song.uuid}`)
+            await api.dispose()
+        }
+    })
 
     test('album picker: create a new album and save the song onto it', async ({ page }) => {
         test.skip(!!process.env.CI, 'encoding job too slow for CI runners — run locally')

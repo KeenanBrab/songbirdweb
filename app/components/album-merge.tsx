@@ -1,5 +1,5 @@
 'use client'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { mergeAlbum, type AlbumResult } from '../lib/data'
@@ -11,6 +11,7 @@ import { useToast } from './toast'
 /** The admin's "merge into…": pick the album that survives, confirm, and go there. */
 export default function AlbumMerge({ album }: { album: AlbumResult }) {
     const [picking, setPicking] = useState(false)
+    const except = useMemo(() => ({ except: album.id }), [album.id])
     const router = useRouter()
     const queryClient = useQueryClient()
     const { showToast } = useToast()
@@ -41,7 +42,7 @@ export default function AlbumMerge({ album }: { album: AlbumResult }) {
             <AlbumPicker
                 name=""
                 newAlbumArtist=""
-                existingOnly={{ except: album.id }}
+                existingOnly={except}
                 onPick={(choice, into) => {
                     if (!('id' in choice)) return
                     if (confirm(`Merge '${album.name}' into '${into.name}'? Songs and share links move to '${into.name}'. This can't be undone.`)) merge.mutate(choice.id)
