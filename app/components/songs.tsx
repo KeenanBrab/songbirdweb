@@ -166,7 +166,9 @@ export default function Songs({ songs: initialSongs, label = 'iTunes Matches', t
                         )
                         if (!trackList) return <Fragment key={key}>{row}</Fragment>
                         return (
-                            <div key={key} data-testid="album-track" className="flex items-center gap-2 break-inside-avoid">
+                            // Inline, so a column break can't split it: Firefox misplaces the first
+                            // row of the next column when a flex row is a block here.
+                            <div key={key} data-testid="album-track" className="inline-flex w-full align-top items-center gap-2 break-inside-avoid">
                                 <div className={`flex-1 min-w-0 ${song.songId ? '' : 'opacity-60'}`}>{row}</div>
                                 {!song.songId && <span data-testid="track-tag" className="shrink-0 pr-2 text-xs text-amber-500">missing</span>}
                             </div>
