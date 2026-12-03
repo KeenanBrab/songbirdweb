@@ -161,4 +161,21 @@ test.describe('mobile responsive behaviors', () => {
       await expect(player.queuePanel).not.toBeVisible({ timeout: 3000 })
     }
   })
+
+  test('album page: the counts and bar sit on their own line and fit the screen', async ({ page }) => {
+    const api = await apiLogin()
+    const lib = await (await api.get(`${API_V1}/songs/library`)).json()
+    await api.dispose()
+    const song = lib.find((s: { album?: unknown }) => s.album)
+    expect(song, 'a seed song on an album').toBeTruthy()
+    await page.goto(`/download/album?album=${song.album_id}`)
+    const header = page.getByTestId('album-catalog')
+    await expect(header.getByTestId('album-count')).toBeVisible({ timeout: 10000 })
+    const artist = (await header.getByRole('paragraph').first().boundingBox())!
+    const count = (await header.getByTestId('album-count').boundingBox())!
+    const bar = (await header.getByTestId('album-bar').boundingBox())!
+    expect(count.y).toBeGreaterThanOrEqual(artist.y + artist.height)
+    expect(count.height).toBeLessThan(30)
+    expect(bar.x + bar.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+  })
 })

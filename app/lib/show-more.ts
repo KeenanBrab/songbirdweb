@@ -23,13 +23,34 @@ export function canShowMoreItunes(count: number, limit: number, max: number): bo
 }
 
 export interface AlbumCounts {
-    track_count: number | null
-    in_library_count: number
-    song_count: number
+    inLibrary: number
+    onSongbird: number
+    /** The album's own number of tracks, when anything knows it. */
+    trackCount: number | null
 }
 
-/** "in library X of Y" when the album's track count is known, else "N songs". */
-export function albumCountLabel(a: AlbumCounts): string {
-    if (a.track_count) return `in library ${a.in_library_count} of ${a.track_count}`
-    return `${a.song_count} ${a.song_count === 1 ? 'song' : 'songs'}`
+const songs = (n: number) => `${n} ${n === 1 ? 'song' : 'songs'}`
+
+/**
+ * An album row's words and bar: how much of it is in your library, how much more
+ * is on songbird, and what songbird lacks. The bar's parts are fractions of the
+ * whole.
+ */
+export function albumRow({ inLibrary, onSongbird, trackCount }: AlbumCounts) {
+    const total = Math.max(trackCount ?? 0, onSongbird)
+    const mine = Math.min(inLibrary, total)
+    let parts: (string | false)[]
+    if (onSongbird === 0) parts = ['not on songbird yet', total > 0 && songs(total)]
+    else if (!trackCount) parts = [mine > 0 && `${mine} in library`, songs(total)]
+    else if (mine === total) parts = ['✓ in library', songs(total)]
+    else parts = [mine > 0 && `${mine} in library`, `${onSongbird} on songbird`, songs(total)]
+    const share = (n: number) => (total ? n / total : 0)
+    return {
+        text: parts.filter(Boolean).join(' · '),
+        bar: {
+            library: share(mine),
+            songbird: share(onSongbird - mine),
+            missing: total ? share(total - onSongbird) : 1,
+        },
+    }
 }

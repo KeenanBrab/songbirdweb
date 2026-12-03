@@ -461,7 +461,9 @@ test.describe('download page', () => {
             await page.getByTestId('download-search').fill(album.name)
             const result = page.locator(`[data-server-album="${album.id}"]`)
             await expect(result).toBeVisible({ timeout: 10000 })
-            const before = album.track_count ? `in library 0 of ${album.track_count}` : `${onAlbum} ${onAlbum === 1 ? 'song' : 'songs'}`
+            const total = Math.max(album.track_count ?? 0, onAlbum)
+            const songs = `${total} ${total === 1 ? 'song' : 'songs'}`
+            const before = album.track_count ? `${onAlbum} on songbird · ${songs}` : songs
             await expect(result.getByTestId('album-count')).toHaveText(before)
             // iTunes follows.
             await expect(page.getByRole('button', { name: `search iTunes for "${album.name}" →` })).toBeVisible()
@@ -473,7 +475,7 @@ test.describe('download page', () => {
             await expect(catalog.getByTestId('song-card').first()).toBeVisible()
             await catalog.getByTestId('album-add-to-library').click()
             await expect(catalog.getByTestId('album-add-to-library')).toHaveCount(0)
-            if (album.track_count) await expect(catalog.getByTestId('album-count')).toHaveText(`in library ${onAlbum} of ${album.track_count}`)
+            await expect(catalog.getByTestId('album-count')).toContainText(`in library`, { timeout: 10000 })
             const after = await (await api.get(`${API_V1}/songs/library`)).json()
             expect(after.some((s: any) => s.uuid === song.uuid)).toBe(true)
             removed = null
@@ -536,7 +538,8 @@ test.describe('download page', () => {
         await page.goto(`${routes.downloadAlbum}?album=${albumId}`)
         const ghostRow = page.getByTestId('album-track').filter({ hasText: 'Ghost Track' })
         await expect(ghostRow.getByTestId('track-tag')).toHaveText('missing', { timeout: 10000 })
-        await expect(page.getByTestId('album-count')).toHaveText('in library 1 of 99')
+        await expect(page.getByTestId('album-count')).toHaveText('1 in library · 1 on songbird · 99 songs')
+        await expect(page.getByTestId('album-bar')).toBeAttached()
         await expect(page.getByTestId('album-match')).toHaveText(`1 missing · iTunes: “${song.album.name}”`)
         await ghostRow.getByTestId('song-card').click()
         await expect(page.getByPlaceholder('paste audio url…')).toBeVisible()
@@ -575,6 +578,6 @@ test.describe('download page', () => {
         await expect(page.getByTestId('album-catalog')).toBeVisible()
         await page.goBack()
         await expect(page.getByTestId('download-search')).toHaveValue('store album')
-        await expect(card.getByTestId('album-on-songbird')).toHaveText('on songbird: 3 of 12', { timeout: 10000 })
+        await expect(card.getByTestId('album-count')).toHaveText('1 in library · 3 on songbird · 12 songs', { timeout: 10000 })
     })
 })

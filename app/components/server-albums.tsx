@@ -3,11 +3,12 @@ import { useState } from 'react'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
 import { FaLock } from 'react-icons/fa'
 import { searchAlbums, type AlbumResult } from '../lib/data'
-import { albumCountLabel, nextLimit, SERVER_MAX, SHOW_MORE_STEP } from '../lib/show-more'
+import AlbumRow from './album-row'
+import { nextLimit, SERVER_MAX, SHOW_MORE_STEP } from '../lib/show-more'
 
 /**
  * Album search's first section: albums already on the server that you can see,
- * each with "in library X of Y" (or "N songs"). "Show more" asks for 10 more.
+ * each with its album row. "Show more" asks for 10 more.
  */
 export default function ServerAlbums({ query, onOpen }: { query: string; onOpen: (album: AlbumResult) => void }) {
     const q = query.trim()
@@ -45,7 +46,7 @@ export default function ServerAlbums({ query, onOpen }: { query: string; onOpen:
                             {a.name}
                         </span>
                         <span className="block font-medium text-sky-500 truncate">{a.artist}</span>
-                        <span className="block text-sm text-gray-500" data-testid="album-count">{albumCountLabel(a)}</span>
+                        <AlbumRow inLibrary={a.in_library_count} onSongbird={a.song_count} trackCount={a.track_count} />
                     </button>
                 ))}
             </div>

@@ -7,7 +7,7 @@ import { usePlayer } from './player'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { addAlbumToLibrary, fetchAlbum, fetchMissingTracks, toPlayableSong, type CatalogSong, type DownloadedSong } from '../lib/data'
 import { mergeAlbumTracks, songSearchText } from '../lib/album-tracks'
-import { albumCountLabel } from '../lib/show-more'
+import AlbumRow from './album-row'
 import { queryKeys } from '../lib/query-keys'
 import { routes } from '../lib/routes'
 import { useToast } from './toast'
@@ -85,6 +85,10 @@ export default function AlbumCatalog({ albumId, itunesId }: { albumId: string; i
     if (error) return <div className="p-4"><QueryError error={error} retry={refetch} context="album" /></div>
     if (!data || !album) return <p className="p-4 text-gray-400 text-sm">album not found</p>
 
+    // The largest total anything claims, never less than the rows below.
+    const knownCount = match?.track_count || album.track_count
+    const trackCount = knownCount || match ? Math.max(knownCount ?? 0, tracks.length) : null
+
     const songSearch = `${routes.downloadSong}?${new URLSearchParams({ query: songSearchText(data.album.name, data.album.artist), mode: 'song', limit: '10' })}`
 
     /** The songs the album has here, as a new queue; missing tracks are skipped. */
@@ -100,9 +104,6 @@ export default function AlbumCatalog({ albumId, itunesId }: { albumId: string; i
                 <div className="min-w-0">
                     <h2 className="text-lg font-medium truncate">{data.album.name}</h2>
                     <p className="text-sky-500 font-medium truncate">{data.album.artist}</p>
-                    <p className="text-sm text-gray-500" data-testid="album-count">
-                        {albumCountLabel(match ? { ...album, track_count: Math.max(match.track_count ?? 0, tracks.length) } : album)}
-                    </p>
                 </div>
                 <div className="shrink-0 flex items-center gap-2">
                 {songs.length > 0 && (
@@ -128,6 +129,10 @@ export default function AlbumCatalog({ albumId, itunesId }: { albumId: string; i
                     </button>
                 )}
                 </div>
+            </div>
+            {/* Its own line, so a phone fits it beside neither buttons nor artist. */}
+            <div className="pb-1">
+                <AlbumRow inLibrary={album.in_library_count} onSongbird={album.song_count} trackCount={trackCount} />
             </div>
             <p data-testid="album-match" className="text-xs text-gray-400 pb-1">
                 {missingQuery.isLoading ? (
