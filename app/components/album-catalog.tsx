@@ -1,13 +1,12 @@
 'use client'
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import Link from 'next/link'
 import { FaEllipsisV, FaPlay } from 'react-icons/fa'
 import { useStartSong } from './use-start-song'
 import { usePlayer } from './player'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { addAlbumToLibrary, fetchAlbum, fetchMissingTracks, toPlayableSong, type CatalogSong, type DownloadedSong } from '../lib/data'
-import { mergeAlbumTracks, songSearchText } from '../lib/album-tracks'
+import { mergeAlbumTracks } from '../lib/album-tracks'
 import AlbumRow from './album-row'
 import AlbumMerge from './album-merge'
 import CollectionMenu, { type MenuPos } from './collection-menu'
@@ -111,8 +110,6 @@ export default function AlbumCatalog({ albumId, itunesId }: { albumId: string; i
     const knownCount = match?.track_count || album.track_count
     const trackCount = (knownCount || match) ? Math.max(knownCount ?? 0, tracks.length) : null
 
-    const noMatch = !missingQuery.isLoading && !itunesFailed && !match
-    const songSearch = `${routes.downloadSong}?${new URLSearchParams({ query: songSearchText(data.album.name, data.album.artist), mode: 'song', limit: '10' })}`
 
     /** The songs the album has here, as a new queue; missing tracks are skipped. */
     function playAll() {
@@ -140,7 +137,6 @@ export default function AlbumCatalog({ albumId, itunesId }: { albumId: string; i
                         {add.isPending ? 'adding…' : 'add to library'}
                     </button>
                 )}
-                {noMatch && <Link href={songSearch} className={buttonClass()}>search songs</Link>}
                 {isAdmin && (
                     <button
                         type="button"
