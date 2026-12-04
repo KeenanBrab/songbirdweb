@@ -10,7 +10,7 @@ import {
   addToLibrary, removeFromLibrary, restoreSong, fetchSongById, removeServerOfflineSong,
   fetchSongEligibility, SongEligibility, isLosslessEligible, type AlbumChoice, type ArtworkChoice,
 } from '../lib/data'
-import { applyAll, applyArtwork, changedFields, cleanDraftOverrides, isSavableArtUrl, overridesToSend, undoFill, type EditorField, type EditorForm, type FindHit } from '../lib/editor-form'
+import { isApiArtUrl, applyAll, applyArtwork, changedFields, cleanDraftOverrides, isSavableArtUrl, overridesToSend, undoFill, type EditorField, type EditorForm, type FindHit } from '../lib/editor-form'
 import FindPanel from './find-panel'
 import SuggestInput from './suggest-input'
 import ConfirmDialog from './confirm-dialog'
@@ -295,6 +295,8 @@ export default function EditorModal({
   const [uploadError, setUploadError] = useState<string | null>(null)
   // The stored draft holds something, so undoing it all must be stored too.
   const draftHasContentRef = useRef(false)
+  // While a save runs it owns the draft: an autosave then could bring back one it used.
+  const savingRef = useRef(false)
   const [extraPropsOpen, setExtraPropsOpen] = useState(false)
   const artworkInputRef = useRef<HTMLInputElement>(null)
 
@@ -501,7 +503,7 @@ export default function EditorModal({
         setParams(p)
         if (wsReadyRef.current) { syncCutRegions(cuts); syncFadeRegions(fades) }
         albumChoiceRef.current = draft.album ?? null
-        draftHasContentRef.current = !!(draft.properties_overrides || draft.album || draft.artwork)
+        draftHasContentRef.current = paramsChanged(p) || !!(draft.properties_overrides || draft.album || draft.artwork)
         if (draft.properties_overrides || draft.artwork) {
           propsHydrated.current = false  // hydration shouldn't trigger autosave
           if (draft.properties_overrides) {
@@ -657,7 +659,9 @@ export default function EditorModal({
     const content = editContent(p)
     const hasContent = paramsChanged(p) || !!(content.properties_overrides || content.album || content.artwork)
     if (!hasContent && !draftHasContentRef.current) return false
-    await saveEditDraft(activeSongIdRef.current, content)
+    // A draft emptied of everything is deleted, so it leaves the drafts list.
+    if (hasContent) await saveEditDraft(activeSongIdRef.current, content)
+    else await deleteEditDraft(activeSongIdRef.current)
     draftHasContentRef.current = hasContent
     return true
   }, [editContent])
@@ -665,6 +669,7 @@ export default function EditorModal({
   // debounced auto-save
   const scheduleSave = useCallback((p: EditParams) => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+    if (savingRef.current) return
     saveTimerRef.current = setTimeout(() => {
       storeDraft(p)
         .then(stored => stored ? fetchSongEligibility(activeSongIdRef.current).then(e => setEligibility(e ?? null)) : undefined)
@@ -700,7 +705,7 @@ export default function EditorModal({
     setArtwork(form.artwork)
   }
 
-  function useHit(hit: FindHit, what: 'artwork' | 'all') {
+  function handleUseHit(hit: FindHit, what: 'artwork' | 'all') {
     if (hit.source === 'songbird') setPickedVersions(v => ({ ...v, [hit.songId]: hit.artworkVersion ?? 0 }))
     const before = currentForm()
     const after = (what === 'all' ? applyAll : applyArtwork)(before, hit, initialPropsRef.current)
@@ -1991,6 +1996,7 @@ export default function EditorModal({
     redoStackRef.current = []
     setCanUndo(false)
     setCanRedo(false)
+    savingRef.current = false
     setJobStatus('idle')
     setWsReady(false)
     setOrigReady(false)
@@ -2042,6 +2048,12 @@ export default function EditorModal({
 
   async function handleSave() {
     setJobStatus('submitting')
+    savingRef.current = true
+    const saveFailed = () => {
+      savingRef.current = false
+      setJobStatus('idle')
+      scheduleSave(paramsRef.current)
+    }
     // A pending autosave would land after the save has used the draft.
     if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null }
     const paramsToSend = editContent(paramsRef.current)
@@ -2049,12 +2061,11 @@ export default function EditorModal({
     try {
       job = await createEditJob(songId, paramsToSend, overwrite, isAdmin && publishAsOriginal)
     } catch (err: unknown) {
-      setJobStatus('idle')
-      scheduleSave(paramsRef.current)
+      saveFailed()
       showToast((err as { status?: number })?.status === 0 ? 'server unavailable' : 'save failed', true)
       return
     }
-    if (!job) { setJobStatus('idle'); scheduleSave(paramsRef.current); showToast('failed to start save', true); return }
+    if (!job) { saveFailed(); showToast('failed to start save', true); return }
     setJobStatus('polling')
     if (pollIntervalRef.current) pollIntervalRef.current()
     let attempts = 0
@@ -2064,8 +2075,7 @@ export default function EditorModal({
       if (!result || attempts > 60) {
         pollIntervalRef.current?.()
         pollIntervalRef.current = null
-        setJobStatus('idle')
-        scheduleSave(paramsRef.current)
+        saveFailed()
         showToast('save timed out', true, result?.error ?? undefined)
         return
       }
@@ -2101,8 +2111,7 @@ export default function EditorModal({
       if (result.status === 'failed') {
         pollIntervalRef.current?.()
         pollIntervalRef.current = null
-        setJobStatus('idle')
-        scheduleSave(paramsRef.current)
+        saveFailed()
         showToast('save failed', true, result.error ?? undefined)
       }
     } })
@@ -2991,7 +3000,11 @@ export default function EditorModal({
                       />
                     </label>
                     {props.artworkUrl100 && props.artworkUrl100 !== initialProperties.artworkUrl100 && !isSavableArtUrl(props.artworkUrl100) && (
-                      <span className="text-xs text-amber-500">Not an https:// image address; it won&apos;t be saved.</span>
+                      <span className="text-xs text-amber-500">
+                        {isApiArtUrl(props.artworkUrl100)
+                          ? 'That is songbird’s own artwork address; it won’t be saved. Use Find to pick a song’s artwork.'
+                          : 'Not an https:// image address; it won’t be saved.'}
+                      </span>
                     )}
                   </div>
                 )}
@@ -2999,7 +3012,7 @@ export default function EditorModal({
             </div>
           </div>
           {findQuery !== null && (
-            <FindPanel songId={songId} initialQuery={findQuery} onUse={useHit} onClose={() => setFindQuery(null)} disabled={saving} />
+            <FindPanel songId={songId} initialQuery={findQuery} onUse={handleUseHit} onClose={() => setFindQuery(null)} disabled={saving} />
           )}
         </div>
 

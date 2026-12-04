@@ -17,8 +17,11 @@ const FIELD_KEYS: [EditorField, (keyof Properties)[]][] = [
 export function isApiArtUrl(url: string | null | undefined): boolean {
     if (!url) return false
     const absolute = /^[a-z][a-z0-9+.-]*:\/\/[^/]*(\/[^?#]*)?/i.exec(url)
-    return absolute ? (absolute[1] ?? '').startsWith('/v1/') : url.startsWith('/v1/')
+    return API_ART_PATH.test(absolute ? absolute[1] ?? '' : url)
 }
+
+/** The API's art routes, on whatever origin. */
+const API_ART_PATH = /^\/v1\/(songs\/[^/]+\/artwork|share\/.+\/artwork|edit\/staged-artwork)(\/|$)/
 
 /** An address the API will fetch art from. */
 export function isSavableArtUrl(url: string): boolean {
@@ -104,14 +107,13 @@ export function applyAll(form: EditorForm, hit: FindHit, saved: Properties): Edi
 
 /** Takes a fill back, keeping anything edited since it. */
 export function undoFill(current: EditorForm, before: EditorForm, after: EditorForm): EditorForm {
-    const props = { ...current.props } as unknown as Record<string, unknown>
-    const was = before.props as unknown as Record<string, unknown>
-    const filled = after.props as unknown as Record<string, unknown>
-    for (const k of Object.keys(filled)) {
-        if (filled[k] !== was[k] && props[k] === filled[k]) props[k] = was[k]
+    const props = { ...current.props }
+    const revert = <K extends keyof Properties>(k: K) => {
+        if (after.props[k] !== before.props[k] && props[k] === after.props[k]) props[k] = before.props[k]
     }
+    for (const k of Object.keys(after.props) as (keyof Properties)[]) revert(k)
     return {
-        props: props as unknown as Properties,
+        props,
         artwork: current.artwork === after.artwork ? before.artwork : current.artwork,
         album: current.album === after.album ? before.album : current.album,
     }

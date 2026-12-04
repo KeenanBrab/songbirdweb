@@ -1,6 +1,6 @@
 import { routes } from './routes'
 import { test, expect, Page } from './fixtures/test'
-import { LIBRARY_USERNAME, LIBRARY_PASSWORD, login, ignoreError, apiLoginAs, API_V1 } from './helpers'
+import { LIBRARY_USERNAME, LIBRARY_PASSWORD, login, ignoreError, apiLoginAs, API_V1, editableCardId } from './helpers'
 import { LibraryPage, PlayerBar } from './pages'
 
 
@@ -122,8 +122,9 @@ test.describe('library page', () => {
     test('kebab menu shows Download, Play next, Edit, Copy share link options', async ({ page }) => {
         const lib = new LibraryPage(page)
         await lib.goto()
-        const card = lib.songCards.first()
-        await expect(card).toBeVisible({ timeout: 10000 })
+        await expect(lib.songCards.first()).toBeVisible({ timeout: 10000 })
+        const id = await editableCardId(page)
+        const card = page.locator(`[data-testid="song-card"][data-song-id="${id}"]`).filter({ visible: true }).first()
         await card.hover()
         await lib.kebab(card).click()
         const menu = lib.kebabMenu()

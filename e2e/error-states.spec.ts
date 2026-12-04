@@ -1,6 +1,6 @@
 import { routes, editSongRoute, downloadSongQuery, downloadAlbumQuery } from './routes'
 import { test, expect } from './fixtures/test'
-import { login, apiLoginAs, expectStable, API_V1, ERROR_USERNAME, ERROR_PASSWORD, libraryIds } from './helpers'
+import { login, apiLoginAs, expectStable, API_V1, ERROR_USERNAME, ERROR_PASSWORD, libraryIds, editableCardId } from './helpers'
 import { EditorPage, CommonPage, LibraryPage, DownloadPage, PlayerBar } from './pages'
 
 test.use({ authUser: 'error-user' })
@@ -270,13 +270,13 @@ test.describe('error states — editor', () => {
         await page.goto(routes.library)
         await expect(library.songCards.first()).toBeVisible({ timeout: 10000 })
 
-        const songId = await library.songCards.first().getAttribute('data-song-id')
+        const songId = await editableCardId(page)
 
         await page.route('**/v1/download/*', route =>
             route.fulfill({ status: 500, body: 'Internal Server Error' })
         )
 
-        await page.goto(editSongRoute(songId!))
+        await page.goto(editSongRoute(songId))
         await expect(common.queryError('original-audio')).toBeVisible({ timeout: 15000 })
         await expect(common.queryError('edited-audio')).toBeVisible({ timeout: 5000 })
     })

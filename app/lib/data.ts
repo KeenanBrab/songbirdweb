@@ -899,8 +899,9 @@ export async function fetchPropertiesFromIndex(
 }
 
 /** A page of the songs you can see that match, as the editor's artwork and details search lists them. */
-export async function searchSongbird(query: string, limit: number): Promise<IndexedProperties[]> {
+export async function searchSongbird(query: string, limit: number, offset = 0): Promise<IndexedProperties[]> {
   const params = new URLSearchParams({ query, limit: String(limit) });
+  if (offset) params.set('offset', String(offset));
   return await fetchData<IndexedProperties[]>({ url: `${TAGGING_URL}?${params}`, method: "GET" }) ?? [];
 }
 

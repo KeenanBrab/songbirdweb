@@ -42,6 +42,8 @@ describe('artwork addresses', () => {
         expect(isApiArtUrl('/v1/songs/a/artwork')).toBe(true)
         expect(isApiArtUrl('http://localhost:8000/v1/songs/a/artwork')).toBe(true)
         expect(isApiArtUrl(SAVED.artworkUrl100)).toBe(false)
+        // Another site's own /v1/ path is just an address.
+        expect(isApiArtUrl('https://cdn.example.com/v1/images/cover.jpg')).toBe(false)
         expect(isApiArtUrl('')).toBe(false)
     })
     test('only https addresses are saved', () => {

@@ -525,6 +525,7 @@ const Song = memo(SongInner, (prev, next) => (
     prev.song.artworkUpdatedAt === next.song.artworkUpdatedAt &&
     prev.song.parentSongId === next.song.parentSongId &&
     prev.song.rootSongId === next.song.rootSongId &&
+    prev.song.owner_id === next.song.owner_id &&
     prev.selected === next.selected &&
     prev.inLibrary === next.inLibrary &&
     prev.cachedOffline === next.cachedOffline &&

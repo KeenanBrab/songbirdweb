@@ -1,6 +1,6 @@
 'use client'
 import React, { useState } from 'react'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { FaMusic, FaTimes } from 'react-icons/fa'
 import { ArtImage } from './art-image'
 import { artworkUrl, fetchPropertiesFromItunes, searchSongbird, songArtworkUrl } from '../lib/data'
@@ -10,6 +10,16 @@ const SONGBIRD_PAGE = 5
 const ITUNES_PAGE = 10
 const SOURCES = [['all', 'All'], ['songbird', 'Songbird'], ['itunes', 'iTunes']] as const
 type Source = typeof SOURCES[number][0]
+const ITUNES_ART = /^https:\/\/([a-z0-9-]+\.)*mzstatic\.com\//i
+
+interface GroupResult {
+    hits: FindHit[] | undefined
+    failed: boolean
+    /** The rows shown answer an earlier search. */
+    stale: boolean
+    fetching: boolean
+    more?: () => void
+}
 
 interface Props {
     /** The song being edited, left out of the songbird results. */
@@ -25,19 +35,25 @@ export default function FindPanel({ songId, initialQuery, onUse, onClose, disabl
     const [text, setText] = useState(initialQuery)
     const [query, setQuery] = useState(initialQuery.trim())
     const [source, setSource] = useState<Source>('all')
-    const [songbirdShown, setSongbirdShown] = useState(SONGBIRD_PAGE)
     const [itunesShown, setItunesShown] = useState(ITUNES_PAGE)
 
-    // One more than is shown, which says whether there is more to show.
-    const songbird = useQuery({
-        queryKey: ['find', 'songbird', query, songbirdShown, songId],
-        queryFn: async (): Promise<FindHit[]> => (await searchSongbird(query, songbirdShown + 2))
-            .filter(s => s.uuid !== songId)
-            .map(s => ({ source: 'songbird', songId: s.uuid, albumId: s.album_id ?? null, artworkCached: s.artwork_cached, artworkVersion: s.artwork_updated_at, properties: s.properties })),
+    // Each page asks for one more than it shows, which says whether there is another.
+    const songbird = useInfiniteQuery({
+        queryKey: ['find', 'songbird', query, songId],
+        queryFn: async ({ pageParam }) => {
+            const found = await searchSongbird(query, SONGBIRD_PAGE + 1, pageParam)
+            const hits = found.slice(0, SONGBIRD_PAGE)
+                .filter(s => s.uuid !== songId)
+                .map((s): FindHit => ({ source: 'songbird', songId: s.uuid, albumId: s.album_id ?? null, artworkCached: s.artwork_cached, artworkVersion: s.artwork_updated_at, properties: s.properties }))
+            return { hits, next: found.length > SONGBIRD_PAGE ? pageParam + SONGBIRD_PAGE : undefined }
+        },
+        initialPageParam: 0,
+        getNextPageParam: page => page.next,
         enabled: !!query && source !== 'itunes',
         placeholderData: keepPreviousData,
         retry: false,
     })
+    // One more than is shown, as above; iTunes has no offset, so the limit grows.
     const itunes = useQuery({
         queryKey: ['find', 'itunes', query, itunesShown],
         queryFn: async (): Promise<FindHit[]> => {
@@ -53,19 +69,19 @@ export default function FindPanel({ songId, initialQuery, onUse, onClose, disabl
     function search(e: React.FormEvent) {
         e.preventDefault()
         setQuery(text.trim())
-        setSongbirdShown(SONGBIRD_PAGE)
         setItunesShown(ITUNES_PAGE)
     }
 
-    const group = (name: string, result: typeof songbird, shown: number, more: () => void) => (
+    const group = (name: string, result: GroupResult) => (
         <section data-testid={`find-group-${name.toLowerCase()}`} className="flex flex-col">
             <h3 className="text-xs font-medium text-gray-400 py-1">{name}</h3>
-            {result.isError ? <p role="alert" className="text-xs text-red-400 py-1">{name} search failed</p>
-                : !result.data ? <p className="text-xs text-gray-400 py-1">Searching…</p>
-                    : result.data.length === 0 ? <p className="text-xs text-gray-400 py-1">No results</p>
-                        : result.data.slice(0, shown).map((hit, i) => <Row key={hit.source === 'songbird' ? hit.songId : i} hit={hit} onUse={onUse} disabled={disabled} />)}
-            {(result.data?.length ?? 0) > shown && (
-                <button type="button" onClick={more} disabled={result.isFetching} className="self-start text-xs text-sky-500 hover:text-sky-400 py-2 disabled:opacity-40">
+            {result.hits?.length === 0 && !result.failed && <p className="text-xs text-gray-400 py-1">No results</p>}
+            {!result.hits && !result.failed && <p className="text-xs text-gray-400 py-1">Searching…</p>}
+            {/* Rows left over from the previous search can be read, not used. */}
+            {result.hits?.map((hit, i) => <Row key={hit.source === 'songbird' ? hit.songId : i} hit={hit} onUse={onUse} disabled={disabled || result.stale} />)}
+            {result.failed && <p role="alert" className="text-xs text-red-400 py-1">{name} search failed</p>}
+            {result.more && (
+                <button type="button" onClick={result.more} disabled={result.fetching} className="self-start text-xs text-sky-500 hover:text-sky-400 py-2 disabled:opacity-40">
                     Show more from {name}
                 </button>
             )}
@@ -89,8 +105,20 @@ export default function FindPanel({ songId, initialQuery, onUse, onClose, disabl
                 ))}
             </div>
             <p className="text-xs text-gray-400">Nothing is kept until Save to Library.</p>
-            {query && source !== 'itunes' && group('Songbird', songbird, songbirdShown, () => setSongbirdShown(n => n + SONGBIRD_PAGE))}
-            {query && source !== 'songbird' && group('iTunes', itunes, itunesShown, () => setItunesShown(n => n + ITUNES_PAGE))}
+            {query && source !== 'itunes' && group('Songbird', {
+                hits: songbird.data?.pages.flatMap(p => p.hits),
+                failed: songbird.isError,
+                stale: songbird.isPlaceholderData,
+                fetching: songbird.isFetching,
+                more: songbird.hasNextPage ? () => { songbird.fetchNextPage() } : undefined,
+            })}
+            {query && source !== 'songbird' && group('iTunes', {
+                hits: itunes.data?.slice(0, itunesShown),
+                failed: itunes.isError,
+                stale: itunes.isPlaceholderData,
+                fetching: itunes.isFetching,
+                more: (itunes.data?.length ?? 0) > itunesShown ? () => setItunesShown(n => n + ITUNES_PAGE) : undefined,
+            })}
         </div>
     )
 }
@@ -98,13 +126,16 @@ export default function FindPanel({ songId, initialQuery, onUse, onClose, disabl
 function Row({ hit, onUse, disabled }: { hit: FindHit; onUse: Props['onUse']; disabled?: boolean }) {
     const p = hit.properties
     const url = isSavableArtUrl(p.artworkUrl100 ?? '') ? p.artworkUrl100 : undefined
-    const art = hit.source === 'songbird' ? songArtworkUrl(hit.songId, hit.artworkCached, url, 100, hit.artworkVersion)
-        : url ? artworkUrl(url, 100) : null
+    // songbird's own art needs the viewer's cookies. Any other address goes through
+    // the image optimizer, which fetches iTunes art only.
+    const own = hit.source === 'songbird' && hit.artworkCached
+    const art = own ? songArtworkUrl(hit.songId, true, url, 100, hit.artworkVersion)
+        : url && ITUNES_ART.test(url) ? artworkUrl(url, 100) : null
     const none = <div className="w-11 h-11 shrink-0 rounded bg-gray-100 dark:bg-gray-900 flex items-center justify-center text-gray-400"><FaMusic size={14} /></div>
     const button = 'rounded-lg border border-gray-200 dark:border-gray-700 hover:border-sky-500 hover:text-sky-500 px-2.5 py-1.5 text-xs text-gray-400 whitespace-nowrap transition-colors disabled:opacity-40'
     return (
         <div data-testid="find-row" className="flex flex-wrap items-center gap-2 py-2 border-t border-gray-100 dark:border-gray-800">
-            {art ? <ArtImage src={art} alt="" width={44} height={44} className="w-11 h-11 shrink-0 rounded object-cover" unoptimized fallback={none} /> : none}
+            {art ? <ArtImage src={art} alt="" width={44} height={44} className="w-11 h-11 shrink-0 rounded object-cover" unoptimized={own} fallback={none} /> : none}
             <div className="flex-1 min-w-[140px]">
                 <div className="text-sm truncate">{p.trackName}</div>
                 <div className="text-xs text-gray-400 truncate">

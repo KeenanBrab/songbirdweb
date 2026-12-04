@@ -1,5 +1,6 @@
 import { Page, Locator, expect } from '@playwright/test'
 import { routes } from '../routes'
+import { editableCardId } from '../helpers'
 
 export class EditorPage {
     readonly page: Page
@@ -78,31 +79,19 @@ export class EditorPage {
         return this.modal.getByRole('slider', { name: 'fade after cut' }).first()
     }
 
+    /** Opens the editor from the card of a library song this user may edit: a public one, or their own. */
     async openFromLibrary() {
         await this.page.goto(routes.library)
         await expect(this.page.getByTestId('song-card').first()).toBeVisible({ timeout: 10000 })
 
-        const allCards = this.page.getByTestId('song-card')
-        // Edit is only offered on public songs and your own, so try cards until one has it.
-        const edit = this.page.getByRole('button', { name: 'Edit', exact: true })
-        const count = await allCards.count()
-        let opened = false
-        for (let i = 0; i < count && !opened; i++) {
-            const card = allCards.nth(i)
-            if (!(await card.textContent())?.trim()) continue
+        const id = await editableCardId(this.page)
 
-            await card.hover()
-            let kebabBtn = card.getByTestId('song-kebab')
-            if (await kebabBtn.count() === 0) kebabBtn = card.locator('button[title="more"]')
-            await kebabBtn.click()
-            if (await edit.waitFor({ timeout: 1000 }).then(() => true, () => false)) {
-                await edit.click()
-                opened = true
-            } else {
-                await kebabBtn.click()
-            }
-        }
-        if (!opened) throw new Error('No song in the library that this user may edit')
+        const card = this.page.locator(`[data-testid="song-card"][data-song-id="${id}"]`).filter({ visible: true }).first()
+        await card.hover()
+        let kebab = card.getByTestId('song-kebab')
+        if (await kebab.count() === 0) kebab = card.locator('button[title="more"]')
+        await kebab.click()
+        await this.page.getByRole('button', { name: 'Edit', exact: true }).click()
         await expect(this.modal).toBeVisible()
         return this.modal
     }

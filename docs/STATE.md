@@ -199,11 +199,14 @@ A modal that owns the WaveSurfer instance plus dual waveforms (original + edit).
 | `activeSongId`, `activeRootSongId` | Transition pointers. After a non-overwrite save, `activeSongId` flips to the new `result_song_id` so further edits chain off the saved version; `activeRootSongId` walks back to the original community song. |
 | `previewing` | Web Audio preview is running (separate from WaveSurfer playback so we can apply fades/cuts in real time without re-rendering peaks). |
 | `jobStatus` | `'idle' \| 'submitting' \| 'polling' \| 'done' \| 'error'`. Polled via `pollIntervalRef`. |
+| `props`, `artwork`, `albumChoiceRef` | The properties form: tags, the picked artwork (`url`, `song` or `staged`), the album choice. `app/lib/editor-form.ts` compares them with the saved song. |
+| `findQuery`, `pickedVersions` | Whether the search panel is open (and its first query); art versions of songbird songs picked from it. |
+| `savingRef` | Set while a save runs: no autosave then, so a draft the save used isn't written back. |
 | `overwrite` | Admin-only checkbox. When true, save replaces the source file in place (atomic `.tmp` swap on the server). |
 
 ### Draft save lifecycle
 
-Draft autosave debounces 1 s after the last `params` change. `PUT /v1/edit/songs/{id}/draft` writes the JSON; `draftSaveStatus` toggles `idle → saving → saved`. Closing the modal does NOT clear drafts — clearing is explicit (`DELETE /v1/edit/songs/{id}/draft`) when the user clicks "discard".
+Draft autosave debounces 1 s after the last change to `params`, the tags or the artwork. A draft emptied of everything is deleted. `PUT /v1/edit/songs/{id}/draft` writes the JSON; `draftSaveStatus` toggles `idle → saving → saved`. Closing the modal does NOT clear drafts — clearing is explicit (`DELETE /v1/edit/songs/{id}/draft`) when the user clicks "discard".
 
 ### Eligibility refresh
 

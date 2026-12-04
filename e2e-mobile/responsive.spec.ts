@@ -72,6 +72,33 @@ test.describe('mobile responsive behaviors', () => {
     await api.dispose()
   })
 
+  test('editor search: the open panel fits the screen and its rows keep their buttons apart', async ({ page }) => {
+    const api = await apiLogin()
+    const song = await pickFirstLibrarySong(api)
+    await api.dispose()
+    test.skip(!song, 'no library song to edit')
+    await page.route('**/properties/itunes?*', route => route.fulfill({ json: [{
+      trackName: 'A track with a name far too long to fit beside the buttons on a phone', artistName: 'An artist', collectionName: 'An album', artworkUrl100: '', releaseDate: '1999',
+    }] }))
+    await page.goto(editSongRoute(song!.uuid))
+    const modal = page.getByTestId('editor-modal')
+    await modal.getByRole('button', { name: 'properties' }).click()
+    await modal.getByTestId('editor-find-btn').click()
+    const panel = modal.getByTestId('find-panel')
+    const row = panel.getByTestId('find-group-itunes').getByTestId('find-row').first()
+    await expect(row).toBeVisible()
+    const vw = page.viewportSize()!.width
+    const box = async (l: ReturnType<typeof modal.locator>) => (await l.boundingBox())!
+    for (const part of [panel, panel.getByRole('button', { name: 'Search', exact: true }), row.getByRole('button', { name: 'Use all' })]) {
+      const b = await box(part)
+      expect(b.x).toBeGreaterThanOrEqual(0)
+      expect(b.x + b.width).toBeLessThanOrEqual(vw)
+    }
+    const artwork = await box(row.getByRole('button', { name: 'Use artwork' }))
+    const all = await box(row.getByRole('button', { name: 'Use all' }))
+    expect(all.x).toBeGreaterThanOrEqual(artwork.x + artwork.width)
+  })
+
   test('edits list opens on screen from the right-hand icon', async ({ page }) => {
     // A real draft, not a mocked list: the browser's service worker can bypass page.route.
     const api = await apiLogin()

@@ -126,6 +126,9 @@ e2e-api-check:
 	@body=$$(curl -s http://localhost:$(E2E_API_PORT)/v1/songs/none/artwork/thumb/0); \
 	case "$$body" in *"Song not found"*) echo "✓ e2e api has the versioned art routes";; \
 	*) echo "e2e api $(E2E_API_IMAGE) lacks the versioned art routes ($$body). Use make test-e2e-local-dev (builds the API from $(E2E_API_LOCAL_SRC)) or E2E_API_NOPULL=1 E2E_API_IMAGE=<branch image>."; exit 1;; esac
+	@body=$$(curl -s "http://localhost:$(E2E_API_PORT)/v1/properties/suggestions?field=artistName&query=a"); \
+	case "$$body" in *"No song downloaded"*) echo "e2e api $(E2E_API_IMAGE) lacks the suggestions route ($$body). Use make test-e2e-local-dev or E2E_API_NOPULL=1 E2E_API_IMAGE=<branch image>."; exit 1;; \
+	*) echo "✓ e2e api has the suggestions route";; esac
 
 e2e-api-up: e2e-api-image
 	@docker network create $(E2E_NETWORK) 2>/dev/null || true
