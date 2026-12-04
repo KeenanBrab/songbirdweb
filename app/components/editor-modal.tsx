@@ -12,6 +12,7 @@ import {
 } from '../lib/data'
 import { applyAll, applyArtwork, changedFields, cleanDraftOverrides, isSavableArtUrl, overridesToSend, undoFill, type EditorField, type EditorForm, type FindHit } from '../lib/editor-form'
 import FindPanel from './find-panel'
+import SuggestInput from './suggest-input'
 import ConfirmDialog from './confirm-dialog'
 import AlbumPicker from './album-picker'
 import { uncacheSong, cacheSong } from '../lib/offline'
@@ -2937,10 +2938,10 @@ export default function EditorModal({
                 <span className={labelClass}>Track name {dot('trackName')}</span>
                 <input type="text" value={String(props.trackName ?? '')} onChange={e => setProps(p => ({ ...p, trackName: e.target.value }))} className={inputClass('trackName')} />
               </label>
-              <label className="flex flex-col gap-1">
-                <span className={labelClass}>Artist {dot('artistName')}</span>
-                <input type="text" value={String(props.artistName ?? '')} onChange={e => setProps(p => ({ ...p, artistName: e.target.value }))} className={inputClass('artistName')} />
-              </label>
+              <div className="flex flex-col gap-1">
+                <label htmlFor="editor-artist" className={labelClass}>Artist {dot('artistName')}</label>
+                <SuggestInput id="editor-artist" field="artistName" value={String(props.artistName ?? '')} onChange={v => setProps(p => ({ ...p, artistName: v }))} className={inputClass('artistName')} />
+              </div>
               <div className="flex flex-col gap-1">
                 <span className={labelClass}>Album {dot('album')}</span>
                 <AlbumPicker
@@ -2954,10 +2955,10 @@ export default function EditorModal({
                   }}
                 />
               </div>
-              <label className="flex flex-col gap-1">
-                <span className={labelClass}>Genre {dot('genre')}</span>
-                <input type="text" value={String(props.primaryGenreName ?? '')} onChange={e => setProps(p => ({ ...p, primaryGenreName: e.target.value }))} className={inputClass('genre')} />
-              </label>
+              <div className="flex flex-col gap-1">
+                <label htmlFor="editor-genre" className={labelClass}>Genre {dot('genre')}</label>
+                <SuggestInput id="editor-genre" field="primaryGenreName" value={String(props.primaryGenreName ?? '')} onChange={v => setProps(p => ({ ...p, primaryGenreName: v }))} className={inputClass('genre')} />
+              </div>
 
               <div className="grid grid-cols-2 gap-3 min-[700px]:grid-cols-[1.4fr_1fr_1fr]">
                 <label className="flex flex-col gap-1 min-w-0 col-span-2 min-[700px]:col-span-1">

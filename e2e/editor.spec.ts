@@ -722,6 +722,35 @@ test.describe('editor modal — destructive flows', () => {
         }
     })
 
+    test('suggestions: artist and genre offer songbird values with counts, and a pick fills the field', async ({ page }) => {
+        const editor = new EditorPage(page)
+        await editor.openFromLibrary()
+        const songId = page.url().match(/\/songs\/([^/?#]+)/)![1]
+        try {
+            await editor.propertiesTab.click()
+            for (const name of ['Artist', 'Genre']) {
+                const input = editor.modal.getByRole('combobox', { name })
+                const before = await input.inputValue()
+                expect(before, `the seeded song has a ${name}`).toBeTruthy()
+
+                await input.fill(before.slice(0, 3))
+                const option = editor.modal.getByRole('option').filter({ hasText: before }).first()
+                await expect(option).toContainText(/\d+ songs?/)
+                await option.click()
+                await expect(input).toHaveValue(before)
+                await expect(editor.modal.getByRole('listbox')).toHaveCount(0)
+
+                await input.fill(`Brand New ${name}`)
+                await input.blur()
+                await expect(input).toHaveValue(`Brand New ${name}`)
+            }
+        } finally {
+            const api = await apiLoginAs(EDITOR_USERNAME, EDITOR_PASSWORD)
+            await api.delete(`${API_V1}/edit/songs/${songId}/draft`)
+            await api.dispose()
+        }
+    })
+
     test('find: use all fills the form, undo takes it back, and saving puts it on the copy', async ({ page }) => {
         test.skip(!!process.env.CI, 'encoding job too slow for CI runners — run locally')
         test.slow()

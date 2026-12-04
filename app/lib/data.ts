@@ -904,6 +904,15 @@ export async function searchSongbird(query: string, limit: number): Promise<Inde
   return await fetchData<IndexedProperties[]>({ url: `${TAGGING_URL}?${params}`, method: "GET" }) ?? [];
 }
 
+export type SuggestField = 'artistName' | 'primaryGenreName';
+export interface Suggestion { value: string; count: number }
+
+/** Values of a field already used by songs you can see, most used first. */
+export async function fetchSuggestions(field: SuggestField, query: string, signal?: AbortSignal): Promise<Suggestion[]> {
+  const params = new URLSearchParams({ field, query });
+  return await fetchData<Suggestion[]>({ url: `${API_V1}/properties/suggestions?${params}`, method: "GET", signal }) ?? [];
+}
+
 interface TaggingResponse {
   song_id: string;
 }
