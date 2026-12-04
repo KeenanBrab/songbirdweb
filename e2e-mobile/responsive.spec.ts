@@ -85,11 +85,12 @@ test.describe('mobile responsive behaviors', () => {
     await modal.getByRole('button', { name: 'properties' }).click()
     await modal.getByTestId('editor-find-btn').click()
     const panel = modal.getByTestId('find-panel')
+    await panel.getByTestId('find-search-itunes').click()
     const row = panel.getByTestId('find-group-itunes').getByTestId('find-row').first()
     await expect(row).toBeVisible()
     const vw = page.viewportSize()!.width
     const box = async (l: ReturnType<typeof modal.locator>) => (await l.boundingBox())!
-    for (const part of [panel, panel.getByRole('button', { name: 'Search', exact: true }), row.getByRole('button', { name: 'Use all' })]) {
+    for (const part of [panel, panel.getByRole('button', { name: 'Close search' }), row.getByRole('button', { name: 'Use all' })]) {
       const b = await box(part)
       expect(b.x).toBeGreaterThanOrEqual(0)
       expect(b.x + b.width).toBeLessThanOrEqual(vw)

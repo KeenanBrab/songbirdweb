@@ -3,24 +3,15 @@ import React, { useState } from 'react'
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { FaMusic, FaTimes } from 'react-icons/fa'
 import { ArtImage } from './art-image'
+import { buttonClass } from './button'
+import { ResultActions, ShowMore } from './server-albums'
 import { artworkUrl, fetchPropertiesFromItunes, searchSongbird, songArtworkUrl } from '../lib/data'
 import { useDebouncedValue } from '../lib/use-debounce'
 import { hitArtwork, isSavableArtUrl, type FindHit } from '../lib/editor-form'
 
 const SONGBIRD_PAGE = 5
 const ITUNES_PAGE = 10
-const SOURCES = [['all', 'All'], ['songbird', 'Songbird'], ['itunes', 'iTunes']] as const
-type Source = typeof SOURCES[number][0]
 const ITUNES_ART = /^https:\/\/([a-z0-9-]+\.)*mzstatic\.com\//i
-
-interface GroupResult {
-    hits: FindHit[] | undefined
-    failed: boolean
-    /** The rows shown answer an earlier search. */
-    stale: boolean
-    fetching: boolean
-    more?: () => void
-}
 
 interface Props {
     /** The song being edited, left out of the songbird results. */
@@ -31,14 +22,16 @@ interface Props {
     disabled?: boolean
 }
 
-/** The editor's search for artwork and details: songs on songbird, then iTunes. */
+/**
+ * The editor's search for artwork and details. Songbird follows the box as you
+ * type; iTunes, Apple's and rate limited, is searched only when asked, as on
+ * the download page.
+ */
 export default function FindPanel({ songId, initialQuery, onUse, onClose, disabled }: Props) {
     const [text, setText] = useState(initialQuery)
-    // iTunes is searched on Enter: it is Apple's, and rate limited. Songbird
-    // follows the box as you type.
-    const [query, setQuery] = useState(initialQuery.trim())
     const typed = useDebouncedValue(text.trim())
-    const [source, setSource] = useState<Source>('all')
+    /** What iTunes was last searched for; null until asked. */
+    const [itunesQuery, setItunesQuery] = useState<string | null>(null)
     const [itunesShown, setItunesShown] = useState(ITUNES_PAGE)
 
     // Each page asks for one more than it shows, which says whether there is another.
@@ -53,76 +46,76 @@ export default function FindPanel({ songId, initialQuery, onUse, onClose, disabl
         },
         initialPageParam: 0,
         getNextPageParam: page => page.next,
-        enabled: !!typed && source !== 'itunes',
+        enabled: !!typed,
         placeholderData: keepPreviousData,
         retry: false,
     })
     // One more than is shown, as above; iTunes has no offset, so the limit grows.
     const itunes = useQuery({
-        queryKey: ['find', 'itunes', query, itunesShown],
+        queryKey: ['find', 'itunes', itunesQuery, itunesShown],
         queryFn: async (): Promise<FindHit[]> => {
-            const found = await fetchPropertiesFromItunes(query, false, itunesShown + 1)
+            const found = await fetchPropertiesFromItunes(itunesQuery!, false, itunesShown + 1)
             if (!found) throw new Error('not signed in')
             return found.map(s => ({ source: 'itunes', properties: s.properties! }))
         },
-        enabled: !!query && source !== 'songbird',
+        enabled: !!itunesQuery,
         placeholderData: keepPreviousData,
         retry: false,
     })
 
-    function search(e: React.FormEvent) {
-        e.preventDefault()
-        setQuery(text.trim())
+    function searchItunes(e?: React.FormEvent) {
+        e?.preventDefault()
+        if (!text.trim()) return
+        setItunesQuery(text.trim())
         setItunesShown(ITUNES_PAGE)
     }
 
-    const group = (name: string, result: GroupResult, hint?: string) => (
-        <section data-testid={`find-group-${name.toLowerCase()}`} className="flex flex-col">
-            <h3 className="text-xs font-medium text-gray-400 py-1">{name}{hint && <span className="font-normal"> · {hint}</span>}</h3>
-            {result.hits?.length === 0 && !result.failed && <p className="text-xs text-gray-400 py-1">No results</p>}
-            {!result.hits && !result.failed && <p className="text-xs text-gray-400 py-1">Searching…</p>}
-            {/* Rows left over from the previous search can be read, not used. */}
-            {result.hits?.map((hit, i) => <Row key={hit.source === 'songbird' ? hit.songId : i} hit={hit} onUse={onUse} disabled={disabled || result.stale} />)}
-            {result.failed && <p role="alert" className="text-xs text-red-400 py-1">{name} search failed</p>}
-            {result.more && (
-                <button type="button" onClick={result.more} disabled={result.fetching} className="self-start text-xs text-sky-500 hover:text-sky-400 py-2 disabled:opacity-40">
-                    Show more from {name}
-                </button>
-            )}
-        </section>
+    const songbirdHits = songbird.data?.pages.flatMap(p => p.hits)
+    const itunesHits = itunes.data?.slice(0, itunesShown)
+    const askItunes = text.trim() && text.trim() !== itunesQuery && (
+        <button type="button" data-testid="find-search-itunes" onClick={() => searchItunes()}
+            className={`${buttonClass()} mt-2 min-w-0 truncate`}>
+            {`search iTunes for "${text.trim()}"`}
+        </button>
     )
+    const rows = (hits: FindHit[] | undefined, stale: boolean) =>
+        hits?.map((hit, i) => <Row key={hit.source === 'songbird' ? hit.songId : i} hit={hit} onUse={onUse} disabled={disabled || stale} />)
 
     return (
         <div data-testid="find-panel" className="rounded-xl border border-gray-200 dark:border-gray-800 p-3 flex flex-col gap-2">
-            <form onSubmit={search} className="flex gap-2 items-center">
+            <form onSubmit={searchItunes} className="flex gap-2 items-center">
                 <input autoFocus aria-label="Search artwork and details" value={text} onChange={e => setText(e.target.value)}
                     className="flex-1 min-w-0 rounded-lg bg-gray-100 dark:bg-gray-900 border border-transparent focus:border-sky-500 px-3 py-1.5 text-base md:text-sm outline-none" />
-                <button type="submit" className="px-3 py-1.5 rounded-lg text-sm bg-sky-500 hover:bg-sky-400 text-white">Search</button>
                 <button type="button" onClick={onClose} aria-label="Close search" className="p-2 text-gray-400 hover:text-gray-200 touch-manipulation"><FaTimes size={12} /></button>
             </form>
-            <div className="flex gap-1.5">
-                {SOURCES.map(([key, label]) => (
-                    <button key={key} type="button" aria-pressed={source === key} onClick={() => setSource(key)}
-                        className={`rounded-full border px-3 py-1 text-xs ${source === key ? 'border-sky-500 text-sky-500' : 'border-gray-200 dark:border-gray-700 text-gray-400'}`}>
-                        {label}
-                    </button>
-                ))}
-            </div>
             <p className="text-xs text-gray-400">Nothing is kept until Save to Library.</p>
-            {typed && source !== 'itunes' && group('Songbird', {
-                hits: songbird.data?.pages.flatMap(p => p.hits),
-                failed: songbird.isError,
-                stale: songbird.isPlaceholderData,
-                fetching: songbird.isFetching,
-                more: songbird.hasNextPage ? () => { songbird.fetchNextPage() } : undefined,
-            })}
-            {query && source !== 'songbird' && group('iTunes', {
-                hits: itunes.data?.slice(0, itunesShown),
-                failed: itunes.isError,
-                stale: itunes.isPlaceholderData,
-                fetching: itunes.isFetching,
-                more: (itunes.data?.length ?? 0) > itunesShown ? () => setItunesShown(n => n + ITUNES_PAGE) : undefined,
-            }, text.trim() && text.trim() !== query ? 'press Enter to search' : undefined)}
+            {typed && (
+                <section data-testid="find-group-songbird" className="flex flex-col">
+                    <h3 className="text-xs font-medium text-gray-400 py-1">On Songbird</h3>
+                    {!songbirdHits && !songbird.isError && <p className="text-xs text-gray-400 py-1">Searching…</p>}
+                    {songbirdHits?.length === 0 && !songbird.isError && <p className="text-xs text-gray-400 py-1">no songs on songbird yet</p>}
+                    {/* Rows left over from the previous search can be read, not used. */}
+                    {rows(songbirdHits, songbird.isPlaceholderData)}
+                    {songbird.isError && <p role="alert" className="text-xs text-red-400 py-1">Songbird search failed</p>}
+                    <ResultActions>
+                        {songbird.hasNextPage && <ShowMore loading={songbird.isFetching} onClick={() => { songbird.fetchNextPage() }} />}
+                        {askItunes}
+                    </ResultActions>
+                </section>
+            )}
+            {!typed && <ResultActions>{askItunes}</ResultActions>}
+            {itunesQuery && (
+                <section data-testid="find-group-itunes" className="flex flex-col">
+                    <h3 className="text-xs font-medium text-gray-400 py-1 truncate">{`On iTunes for "${itunesQuery}"`}</h3>
+                    {!itunesHits && !itunes.isError && <p className="text-xs text-gray-400 py-1">Searching…</p>}
+                    {itunesHits?.length === 0 && !itunes.isError && <p className="text-xs text-gray-400 py-1">No results</p>}
+                    {rows(itunesHits, itunes.isPlaceholderData)}
+                    {itunes.isError && <p role="alert" className="text-xs text-red-400 py-1">iTunes search failed</p>}
+                    {(itunes.data?.length ?? 0) > itunesShown && (
+                        <ResultActions><ShowMore loading={itunes.isFetching} onClick={() => setItunesShown(n => n + ITUNES_PAGE)} /></ResultActions>
+                    )}
+                </section>
+            )}
         </div>
     )
 }

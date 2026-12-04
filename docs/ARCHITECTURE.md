@@ -140,7 +140,7 @@ Cached artwork (e.g. served from the SW) cannot be re-optimized by `next/image` 
 |---|---|
 | `app/components/player.tsx` | `PlayerProvider`, persistent footer player, single `<audio>` element, queue, OPFS blob swap |
 | `app/components/editor-modal.tsx` | WaveSurfer waveform, cuts/fades/trim/volume/speed, draft autosave, job submit + poll |
-| `app/components/find-panel.tsx` | The editor's "Find artwork & details": songbird songs (paged by offset) and iTunes; "Use artwork" / "Use all" |
+| `app/components/find-panel.tsx` | The editor's "find art & details": songbird songs as you type (paged by offset); iTunes only on Enter or "search iTunes for", as on the download page; "Use artwork" / "Use all" |
 | `app/components/suggest-input.tsx` | Artist and genre boxes that offer values already on songbird, with counts |
 | `app/lib/editor-form.ts` | Pure editor form rules: changed fields, which art URLs can be saved, applying and undoing a search result, who may edit |
 | `app/components/import-jobs-table.tsx` | Single shared poller for in-flight import jobs, paginated list, lifetime status counts |

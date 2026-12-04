@@ -792,6 +792,9 @@ test.describe('editor modal — destructive flows', () => {
         await editor.modal.getByTestId('editor-find-btn').click()
         const panel = editor.modal.getByTestId('find-panel')
         await expect(panel.getByLabel('Search artwork and details')).toHaveValue(new RegExp(before.slice(0, 5)))
+        // iTunes is searched only when asked.
+        await expect(panel.getByTestId('find-group-itunes')).toHaveCount(0)
+        await panel.getByTestId('find-search-itunes').click()
         const useAll = panel.getByTestId('find-group-itunes').getByRole('button', { name: 'Use all' })
         return { editor, hit, songId, trackName, before, useAll }
     }
