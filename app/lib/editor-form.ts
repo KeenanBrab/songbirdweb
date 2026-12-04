@@ -1,5 +1,5 @@
 // The editor's form compared with the song as last saved. Pure.
-import type { ArtworkChoice, Properties } from './data'
+import { artworkUrl, type AlbumChoice, type ArtworkChoice, type Properties } from './data'
 
 export type EditorField = 'trackName' | 'artistName' | 'album' | 'genre' | 'releaseDate' | 'track' | 'disc' | 'artwork'
 
@@ -54,4 +54,65 @@ export function changedFields(current: Properties, artwork: ArtworkChoice | null
 /** The API edits public songs and your own; another user's private song only plays. */
 export function canEditSong(ownerId: string | null | undefined, userId: string): boolean {
     return !ownerId || !userId || ownerId === userId
+}
+
+/** What the editor holds that a search result can fill. */
+export interface EditorForm {
+    props: Properties
+    artwork: ArtworkChoice | null
+    album: AlbumChoice | null
+}
+
+export type FindHit =
+    | { source: 'songbird'; songId: string; albumId: string | null; artworkCached: boolean; artworkVersion?: number | null; properties: Properties }
+    | { source: 'itunes'; properties: Properties }
+
+export function hitArtwork(hit: FindHit): ArtworkChoice | null {
+    if (hit.source === 'songbird' && hit.artworkCached) return { source: 'song', value: hit.songId }
+    const url = hit.properties.artworkUrl100 ?? ''
+    return isSavableArtUrl(url) ? { source: 'url', value: artworkUrl(url, 600) } : null
+}
+
+/** "Use artwork": the result's artwork and nothing else. */
+export function applyArtwork(form: EditorForm, hit: FindHit, saved: Properties): EditorForm {
+    const artwork = hitArtwork(hit)
+    // A typed address would compete with the pick.
+    return artwork ? { ...form, artwork, props: { ...form.props, artworkUrl100: saved.artworkUrl100 } } : form
+}
+
+const FILLED = ['trackName', 'artistName', 'primaryGenreName', 'releaseDate', 'trackNumber', 'trackCount', 'discNumber', 'discCount'] as const
+
+function albumOf(hit: FindHit, artist: string): AlbumChoice {
+    if (hit.source === 'songbird') return hit.albumId ? { id: hit.albumId } : { name: hit.properties.collectionName, artist }
+    const id = String(hit.properties.collectionId ?? '')
+    return { name: hit.properties.collectionName, artist, ...(/^\d{1,20}$/.test(id) ? { provider_id: id } : {}) }
+}
+
+/** "Use all": every tag the result has, its album and its artwork. A tag it lacks is left alone. */
+export function applyAll(form: EditorForm, hit: FindHit, saved: Properties): EditorForm {
+    const from = hit.properties
+    const filled = Object.fromEntries(FILLED.filter(k => value(from[k]) !== '').map(k => [k, from[k]]))
+    let props: Properties = { ...form.props, ...filled }
+    let album = form.album
+    if (from.collectionName) {
+        const artist = from.collectionArtistName || from.artistName
+        props = { ...props, collectionName: from.collectionName, collectionArtistName: artist }
+        album = albumOf(hit, artist)
+    }
+    return applyArtwork({ ...form, props, album }, hit, saved)
+}
+
+/** Takes a fill back, keeping anything edited since it. */
+export function undoFill(current: EditorForm, before: EditorForm, after: EditorForm): EditorForm {
+    const props = { ...current.props } as unknown as Record<string, unknown>
+    const was = before.props as unknown as Record<string, unknown>
+    const filled = after.props as unknown as Record<string, unknown>
+    for (const k of Object.keys(filled)) {
+        if (filled[k] !== was[k] && props[k] === filled[k]) props[k] = was[k]
+    }
+    return {
+        props: props as unknown as Properties,
+        artwork: current.artwork === after.artwork ? before.artwork : current.artwork,
+        album: current.album === after.album ? before.album : current.album,
+    }
 }

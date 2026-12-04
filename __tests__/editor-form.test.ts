@@ -1,4 +1,4 @@
-import { canEditSong, changedFields, cleanDraftOverrides, isApiArtUrl, isSavableArtUrl, overridesToSend } from '../app/lib/editor-form'
+import { applyAll, applyArtwork, canEditSong, changedFields, cleanDraftOverrides, hitArtwork, isApiArtUrl, isSavableArtUrl, overridesToSend, undoFill, type EditorForm, type FindHit } from '../app/lib/editor-form'
 import type { Properties } from '../app/lib/data'
 
 const SAVED = {
@@ -67,4 +67,61 @@ test('public songs and your own can be edited, another user\'s private song cann
     expect(canEditSong('them', 'me')).toBe(false)
     // Who you are is not known yet: the server still decides.
     expect(canEditSong('them', '')).toBe(true)
+})
+
+const FORM = { props: SAVED, artwork: null, album: null } as EditorForm
+const OTHER = {
+    ...SAVED, trackName: 'The Chain', artistName: 'FM', collectionName: 'Greatest Hits', collectionArtistName: '',
+    primaryGenreName: 'Pop', releaseDate: '1988-11-21T08:00:00Z', trackNumber: 4, trackCount: 16, discNumber: 1, discCount: 2,
+    artworkUrl100: 'https://is1-ssl.mzstatic.com/b/100x100bb.jpg', collectionId: 202,
+} as unknown as Properties
+const ITUNES: FindHit = { source: 'itunes', properties: OTHER }
+const SONGBIRD: FindHit = { source: 'songbird', songId: 'song-2', albumId: 'album-2', artworkCached: true, properties: OTHER }
+
+describe('filling from a search result', () => {
+    test('use artwork changes only the artwork', () => {
+        expect(applyArtwork({ ...FORM, props: { ...SAVED, trackName: 'mine' } }, SONGBIRD, SAVED))
+            .toEqual({ props: { ...SAVED, trackName: 'mine' }, album: null, artwork: { source: 'song', value: 'song-2' } })
+    })
+    test('iTunes artwork is asked for large, and replaces a typed address', () => {
+        const typed = { ...FORM, props: { ...SAVED, artworkUrl100: 'https://x.com/a.jpg' } }
+        expect(applyArtwork(typed, ITUNES, SAVED)).toEqual({
+            props: SAVED, album: null,
+            artwork: { source: 'url', value: 'https://is1-ssl.mzstatic.com/b/600x600bb.jpg' },
+        })
+    })
+    test('a songbird song without cached art offers its address, or nothing', () => {
+        expect(hitArtwork({ ...SONGBIRD, artworkCached: false })?.source).toBe('url')
+        expect(hitArtwork({ ...SONGBIRD, artworkCached: false, properties: { ...OTHER, artworkUrl100: '' } })).toBeNull()
+    })
+    test('use all fills every tag and the artwork', () => {
+        const out = applyAll(FORM, ITUNES, SAVED)
+        expect(out.props).toEqual({
+            ...SAVED, trackName: 'The Chain', artistName: 'FM', collectionName: 'Greatest Hits', collectionArtistName: 'FM',
+            primaryGenreName: 'Pop', releaseDate: '1988-11-21T08:00:00Z', trackNumber: 4, trackCount: 16, discCount: 2,
+        })
+        expect(out.artwork?.source).toBe('url')
+        expect(out.album).toEqual({ name: 'Greatest Hits', artist: 'FM', provider_id: '202' })
+        expect([...changedFields(out.props, out.artwork, SAVED)].sort())
+            .toEqual(['album', 'artistName', 'artwork', 'disc', 'genre', 'releaseDate', 'track', 'trackName'])
+    })
+    test('use all from songbird joins that song’s album', () => {
+        expect(applyAll(FORM, SONGBIRD, SAVED).album).toEqual({ id: 'album-2' })
+    })
+    test('a result’s empty tags keep what the form has, album included', () => {
+        const bare: FindHit = { source: 'itunes', properties: { ...OTHER, collectionName: '', primaryGenreName: '', trackNumber: 0, artworkUrl100: '' } }
+        const out = applyAll(FORM, bare, SAVED)
+        expect(out.props.collectionName).toBe('Rumours')
+        expect(out.props.collectionArtistName).toBe('Fleetwood Mac')
+        expect(out.props.primaryGenreName).toBe('Rock')
+        expect(out.props.trackNumber).toBe(2)
+        expect(out.album).toBeNull()
+        expect(out.artwork).toBeNull()
+    })
+    test('undo puts back what the fill changed and keeps edits made since', () => {
+        const after = applyAll(FORM, ITUNES, SAVED)
+        expect(undoFill(after, FORM, after)).toEqual(FORM)
+        const edited = { ...after, props: { ...after.props, primaryGenreName: 'Folk' } }
+        expect(undoFill(edited, FORM, after)).toEqual({ ...FORM, props: { ...SAVED, primaryGenreName: 'Folk' } })
+    })
 })

@@ -10,7 +10,8 @@ import {
   addToLibrary, removeFromLibrary, restoreSong, fetchSongById, removeServerOfflineSong,
   fetchSongEligibility, SongEligibility, isLosslessEligible, type AlbumChoice, type ArtworkChoice,
 } from '../lib/data'
-import { changedFields, cleanDraftOverrides, isSavableArtUrl, overridesToSend, type EditorField } from '../lib/editor-form'
+import { applyAll, applyArtwork, changedFields, cleanDraftOverrides, isSavableArtUrl, overridesToSend, undoFill, type EditorField, type EditorForm, type FindHit } from '../lib/editor-form'
+import FindPanel from './find-panel'
 import ConfirmDialog from './confirm-dialog'
 import AlbumPicker from './album-picker'
 import { uncacheSong, cacheSong } from '../lib/offline'
@@ -285,6 +286,10 @@ export default function EditorModal({
   // New artwork picked in this edit; the song keeps its own until a save.
   const [artwork, setArtwork] = useState<ArtworkChoice | null>(null)
   const artworkRef = useRef<ArtworkChoice | null>(null)
+  // The search for artwork and details: the query it opened with, or null when shut.
+  const [findQuery, setFindQuery] = useState<string | null>(null)
+  // Art versions of songbird songs whose artwork is picked, for their preview URLs.
+  const [pickedVersions, setPickedVersions] = useState<Record<string, number>>({})
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
   // The stored draft holds something, so undoing it all must be stored too.
@@ -673,6 +678,35 @@ export default function EditorModal({
     if (!propsHydrated.current) { propsHydrated.current = true; return }
     scheduleSave(paramsRef.current)
   }, [props, artwork, scheduleSave])
+
+  // A draft names a songbird song's artwork by id alone: look up its current version.
+  useEffect(() => {
+    if (artwork?.source !== 'song' || artwork.value in pickedVersions) return
+    const id = artwork.value
+    fetchSongById(id)
+      .then(s => { if (s) setPickedVersions(v => ({ ...v, [id]: s.artwork_updated_at ?? 0 })) })
+      .catch(() => {})
+  }, [artwork, pickedVersions])
+
+  // --- filling from a search result ---
+  const currentForm = (): EditorForm => ({ props: propsRef.current, artwork: artworkRef.current, album: albumChoiceRef.current })
+
+  function setForm(form: EditorForm) {
+    propsRef.current = form.props
+    artworkRef.current = form.artwork
+    albumChoiceRef.current = form.album
+    setProps(form.props)
+    setArtwork(form.artwork)
+  }
+
+  function useHit(hit: FindHit, what: 'artwork' | 'all') {
+    if (hit.source === 'songbird') setPickedVersions(v => ({ ...v, [hit.songId]: hit.artworkVersion ?? 0 }))
+    const before = currentForm()
+    const after = (what === 'all' ? applyAll : applyArtwork)(before, hit, initialPropsRef.current)
+    setForm(after)
+    showToast(what === 'all' ? 'details filled in' : 'artwork picked', false, undefined,
+      { label: 'Undo', run: () => setForm(undoFill(currentForm(), before, after)) })
+  }
 
   // init WaveSurfer
   useEffect(() => {
@@ -2370,7 +2404,7 @@ export default function EditorModal({
   const typedArt = props.artworkUrl100 !== initialProperties.artworkUrl100 && isSavableArtUrl(props.artworkUrl100 ?? '') ? artworkUrl(props.artworkUrl100, 600) : null
   const newArt = artwork?.source === 'staged' ? stagedArtworkUrl(artwork.value)
     : artwork?.source === 'url' ? artworkUrl(artwork.value, 600)
-    : artwork?.source === 'song' ? songArtworkUrl(artwork.value, true, undefined, 600)
+    : artwork?.source === 'song' ? songArtworkUrl(artwork.value, true, undefined, 600, pickedVersions[artwork.value])
     : typedArt
   const shownArt = newArt ?? savedArt
   const changed = changedFields(props, artwork, initialProperties)
@@ -2859,7 +2893,13 @@ export default function EditorModal({
                 </span>
               </div>
               <div className="flex flex-col gap-2 flex-1 min-w-0 w-full pt-5 min-[700px]:pt-0">
-                <button type="button" disabled className="text-left text-sm px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-400 disabled:opacity-40">
+                <button
+                  type="button"
+                  data-testid="editor-find-btn"
+                  aria-expanded={findQuery !== null}
+                  onClick={() => setFindQuery(q => q === null ? `${props.trackName ?? ''} ${props.artistName ?? ''}`.trim() : null)}
+                  className="text-left text-sm px-3 py-2 rounded-lg border border-sky-500/50 text-sky-500 hover:border-sky-500 transition-colors"
+                >
                   Find artwork &amp; details…
                 </button>
                 <button
@@ -2957,6 +2997,9 @@ export default function EditorModal({
               </div>
             </div>
           </div>
+          {findQuery !== null && (
+            <FindPanel songId={songId} initialQuery={findQuery} onUse={useHit} onClose={() => setFindQuery(null)} disabled={saving} />
+          )}
         </div>
 
         {/* save controls, under both tabs */}

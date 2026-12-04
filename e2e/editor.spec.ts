@@ -722,6 +722,60 @@ test.describe('editor modal — destructive flows', () => {
         }
     })
 
+    test('find: use all fills the form, undo takes it back, and saving puts it on the copy', async ({ page }) => {
+        test.skip(!!process.env.CI, 'encoding job too slow for CI runners — run locally')
+        test.slow()
+
+        const stamp = Date.now()
+        const hit = {
+            trackName: `Found Track ${stamp}`, artistName: 'Found Artist', collectionName: `Found Album ${stamp}`, collectionArtistName: 'Found Artist',
+            artworkUrl100: '', primaryGenreName: 'Found Genre', trackNumber: 3, trackCount: 9, discNumber: 1, discCount: 1,
+            releaseDate: '1999-01-02T08:00:00Z', collectionId: stamp,
+        }
+        await page.route('**/properties/itunes?*', route => route.fulfill({ json: [hit] }))
+        const editor = new EditorPage(page)
+        await editor.openFromLibrary()
+        await editor.waitForWaveform()
+        const originSongId = page.url().match(/\/songs\/([^/?#]+)/)![1]
+        let newSongId: string | null = null
+        const api = await apiLoginAs(EDITOR_USERNAME, EDITOR_PASSWORD)
+        try {
+            await editor.propertiesTab.click()
+            const trackName = editor.modal.getByLabel('Track name')
+            const before = await trackName.inputValue()
+
+            await editor.modal.getByTestId('editor-find-btn').click()
+            const panel = editor.modal.getByTestId('find-panel')
+            await expect(panel.getByLabel('Search artwork and details')).toHaveValue(new RegExp(before.slice(0, 5)))
+            const itunes = panel.getByTestId('find-group-itunes')
+            await itunes.getByRole('button', { name: 'Use all' }).click()
+            await expect(trackName).toHaveValue(hit.trackName)
+
+            await page.getByRole('button', { name: 'Undo' }).last().click()
+            await expect(trackName).toHaveValue(before)
+
+            await itunes.getByRole('button', { name: 'Use all' }).click()
+            await expect(trackName).toHaveValue(hit.trackName)
+            page.on('framenavigated', frame => {
+                const m = frame.url().match(/\/library\?.*song=([a-f0-9-]+)/)
+                if (frame === page.mainFrame() && m) newSongId = m[1]
+            })
+            await editor.saveToLibraryBtn.click()
+            await page.waitForURL(/\/library/, { timeout: 90_000 })
+            expect(newSongId, 'saved song id in the redirect').toBeTruthy()
+
+            const lib = await (await api.get(`${API_V1}/songs/library`)).json() as { uuid: string; album: { name: string } | null; properties: { trackName: string; primaryGenreName: string } }[]
+            const saved = lib.find(s => s.uuid === newSongId)
+            expect(saved?.properties.trackName).toBe(hit.trackName)
+            expect(saved?.properties.primaryGenreName).toBe(hit.primaryGenreName)
+            expect(saved?.album?.name).toBe(hit.collectionName)
+        } finally {
+            await api.delete(`${API_V1}/edit/songs/${originSongId}/draft`)
+            if (newSongId) await api.post(`${API_V1}/library/${newSongId}/restore`, { data: { target: originSongId } })
+            await api.dispose()
+        }
+    })
+
     test('album picker: another spelling of an album offers that album, not a new one', async ({ page }) => {
         const api = await apiLoginAs(EDITOR_USERNAME, EDITOR_PASSWORD)
         const name = uniq('e2e-variant')

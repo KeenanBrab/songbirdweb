@@ -872,7 +872,9 @@ export async function fetchAlbumFromItunes(
   });
 }
 
-interface IndexedProperties {
+export interface IndexedProperties {
+  /** The album the song is on, if it has one. */
+  album_id?: string | null;
   uuid: string;
   properties: Properties;
   file_path: string;
@@ -894,6 +896,12 @@ export async function fetchPropertiesFromIndex(
   });
   if (result === undefined) return undefined;
   return result.map(song => ({ songId: song.uuid, properties: song.properties, owner_id: song.owner_id, source: song.source, artworkCached: song.artwork_cached, artworkUpdatedAt: song.artwork_updated_at }));
+}
+
+/** A page of the songs you can see that match, as the editor's artwork and details search lists them. */
+export async function searchSongbird(query: string, limit: number): Promise<IndexedProperties[]> {
+  const params = new URLSearchParams({ query, limit: String(limit) });
+  return await fetchData<IndexedProperties[]>({ url: `${TAGGING_URL}?${params}`, method: "GET" }) ?? [];
 }
 
 interface TaggingResponse {
@@ -1328,7 +1336,7 @@ export async function stageArtwork(file: File): Promise<{ id: string } | undefin
 }
 
 /** An existing album by id, or a new album by name (artist '' = the track artist). */
-export type AlbumChoice = { id: string } | { name: string; artist: string }
+export type AlbumChoice = { id: string } | { name: string; artist: string; provider_id?: string }
 
 /** A search result or an opened album, with what "in library X of Y" needs. */
 export interface AlbumResult extends AlbumSummary {
