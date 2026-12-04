@@ -139,7 +139,7 @@ function Row({ hit, onUse, disabled, self }: { hit: FindHit; onUse: Props['onUse
                 <div className="text-xs text-gray-400 truncate">
                     {[p.artistName, p.collectionName, p.releaseDate?.slice(0, 4)].filter(Boolean).join(' · ')}
                 </div>
-                {hit.source === 'songbird' && <span className="inline-block rounded-full border border-sky-500/40 text-sky-500 px-1.5 text-[10px]">{self ? 'this song' : 'songbird'}</span>}
+                {hit.source === 'songbird' && <span className={`inline-block rounded-full border px-1.5 text-[10px] ${self ? 'border-gray-300 dark:border-gray-700 text-gray-400' : 'border-sky-500/40 text-sky-500'}`}>{self ? 'this song' : 'songbird'}</span>}
             </div>
             <div className="flex gap-1.5 ml-auto">
                 <button type="button" onClick={() => onUse(hit, 'artwork')} disabled={disabled || self || !hitArtwork(hit)} className={button}>Use artwork</button>
