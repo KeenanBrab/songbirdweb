@@ -7,6 +7,12 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 
+// A small JPEG: the API only checks that it is an image and re-encodes it.
+const JPEG = Buffer.from(
+    '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAIAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDi6KKK+ZP3E//Z',
+    'base64',
+)
+
 
 test.describe('editor modal', () => {
     test.use({ authUser: 'editor-user' })
@@ -32,7 +38,7 @@ test.describe('editor modal', () => {
         expect(abortErrors, `AbortErrors found: ${abortErrors.join('\n')}`).toHaveLength(0)
     })
 
-    test('a non-admin is not offered to replace the art of a shared song', async ({ page }) => {
+    test('a non-admin may pick artwork for their copy of a shared song', async ({ page }) => {
         const api = await apiLoginAs(EDITOR_USERNAME, EDITOR_PASSWORD)
         const res = await api.get(`${API_V1}/songs/library`)
         const songs = await res.json() as { uuid: string; owner_id: string | null; artwork_cached: boolean; properties: unknown }[]
@@ -45,7 +51,7 @@ test.describe('editor modal', () => {
         await expect(editor.propertiesTab).toBeVisible({ timeout: 15000 })
         await editor.propertiesTab.click()
         await expect(page.getByText('Artwork', { exact: true })).toBeVisible()
-        await expect(page.getByRole('button', { name: /upload image/i })).toHaveCount(0)
+        await expect(page.getByRole('button', { name: /upload image/i })).toBeVisible()
     })
 
     test('waveform loads and preview-with-edits button becomes active', async ({ page }) => {
@@ -589,7 +595,20 @@ test.describe('editor modal — destructive flows', () => {
     test.describe.configure({ mode: 'serial' })
     test.use({ authUser: 'editor-user' })
 
+    // Only public songs and your own can be edited, and these saves use public ones up:
+    // each test starts with them back in the library.
+    const publicSongs: string[] = []
+    test.beforeAll(async () => {
+        const api = await apiLoginAs(EDITOR_USERNAME, EDITOR_PASSWORD)
+        const lib = await (await api.get(`${API_V1}/songs/library`)).json() as { uuid: string; owner_id: string | null; parent_song_id: string | null }[]
+        publicSongs.push(...lib.filter(s => !s.owner_id && !s.parent_song_id).map(s => s.uuid))
+        await api.dispose()
+    })
+
     test.beforeEach(async ({ page }) => {
+        const api = await apiLoginAs(EDITOR_USERNAME, EDITOR_PASSWORD)
+        for (const id of publicSongs) await api.post(`${API_V1}/library/${id}`)
+        await api.dispose()
         await login(page, EDITOR_USERNAME, EDITOR_PASSWORD)
     })
 
@@ -642,7 +661,6 @@ test.describe('editor modal — destructive flows', () => {
                 if (m) newSongId = m[1]
             }
         })
-        await editor.audioTab.click()  // Save to Library lives on the audio tab
         await editor.saveToLibraryBtn.click()
         await page.waitForURL(/\/library/, { timeout: 90_000 })
         expect(newSongId, 'saved song id in the redirect').toBeTruthy()
@@ -654,6 +672,55 @@ test.describe('editor modal — destructive flows', () => {
         await api.dispose()
         return row
     }
+
+    test('upload stages new artwork, and saving puts it on the copy', async ({ page }) => {
+        test.skip(!!process.env.CI, 'encoding job too slow for CI runners — run locally')
+        test.slow()
+        const editor = new EditorPage(page)
+        await editor.openFromLibrary()
+        await editor.waitForWaveform()
+        const originSongId = page.url().match(/\/songs\/([a-f0-9-]+)\/edit/)![1]
+        const api = await apiLoginAs(EDITOR_USERNAME, EDITOR_PASSWORD)
+        type Song = { artwork_updated_at: number | null }
+        const read = async (id: string) => await (await api.get(`${API_V1}/songs/${id}`)).json() as Song
+        const before = await read(originSongId)
+
+        await editor.propertiesTab.click()
+        const caption = editor.modal.getByTestId('editor-artwork-caption')
+        await editor.modal.getByTestId('editor-artwork-file').setInputFiles({ name: 'a.jpg', mimeType: 'image/jpeg', buffer: JPEG })
+        await expect(caption).toHaveText('New artwork, not saved')
+        await expect(editor.modal.getByTestId('changed-artwork')).toBeVisible()
+        expect((await read(originSongId)).artwork_updated_at, 'staging changes no song').toBe(before.artwork_updated_at)
+
+        // The draft keeps it.
+        await editor.saveDraftBtn.click()
+        await expect(editor.modal.getByRole('button', { name: /draft saved/i })).toBeVisible()
+        await page.reload()
+        await editor.propertiesTab.click()
+        await expect(caption).toHaveText('New artwork, not saved')
+        await editor.waitForWaveform()
+
+        let newSongId: string | null = null
+        page.on('framenavigated', frame => {
+            const m = frame.url().match(/\/library\?.*song=([a-f0-9-]+)/)
+            if (frame === page.mainFrame() && m) newSongId = m[1]
+        })
+        await editor.saveToLibraryBtn.click()
+        await page.waitForURL(/\/library/, { timeout: 90_000 })
+        expect(newSongId, 'saved song id in the redirect').toBeTruthy()
+        try {
+            const saved = await read(newSongId!)
+            expect(saved.artwork_updated_at).not.toBe(before.artwork_updated_at)
+            expect((await api.get(`${API_V1}/songs/${newSongId}/artwork/full/${saved.artwork_updated_at}`)).status()).toBe(200)
+            // The copy's draft doesn't carry the staged artwork over.
+            const draft = await api.get(`${API_V1}/edit/songs/${newSongId}/draft`)
+            if (draft.ok()) expect((await draft.json() as { params: { artwork?: unknown } }).params.artwork ?? null).toBeNull()
+        } finally {
+            await api.delete(`${API_V1}/edit/songs/${originSongId}/draft`)
+            await api.post(`${API_V1}/library/${newSongId}/restore`, { data: { target: originSongId } })
+            await api.dispose()
+        }
+    })
 
     test('album picker: another spelling of an album offers that album, not a new one', async ({ page }) => {
         const api = await apiLoginAs(EDITOR_USERNAME, EDITOR_PASSWORD)
@@ -812,7 +879,7 @@ test.describe('editor modal — destructive flows', () => {
             expect(libRes.ok()).toBe(true)
             const songs = await libRes.json()
             expect(Array.isArray(songs) && songs.length > 0, 'Library must have at least one song').toBe(true)
-            const song = songs[0]
+            const song = songs.find((s: any) => !s.owner_id) // public: anyone may edit it
 
             const editRes = await api.post(`${API_V1}/edit/songs/${song.uuid}`, {
                 data: {
@@ -869,7 +936,7 @@ test.describe('editor modal — destructive flows', () => {
             expect(libRes.ok()).toBe(true)
             const songs = await libRes.json()
             expect(Array.isArray(songs) && songs.length > 0).toBe(true)
-            const song = songs[0]
+            const song = songs.find((s: any) => !s.owner_id) // public: anyone may edit it
 
             // Get original duration
             const origAudioRes = await api.get(`${API_V1}/download/${song.uuid}`)
@@ -941,7 +1008,7 @@ test.describe('editor modal — destructive flows', () => {
             expect(libRes.ok()).toBe(true)
             const songs = await libRes.json()
             expect(Array.isArray(songs) && songs.length > 0).toBe(true)
-            const song = songs[0]
+            const song = songs.find((s: any) => !s.owner_id) // public: anyone may edit it
 
             // Get original duration
             const origAudioRes = await api.get(`${API_V1}/download/${song.uuid}`)
@@ -1018,7 +1085,7 @@ test.describe('editor modal — destructive flows', () => {
             expect(libRes.ok()).toBe(true)
             const songs = await libRes.json()
             expect(Array.isArray(songs) && songs.length > 0).toBe(true)
-            const song = songs[0]
+            const song = songs.find((s: any) => !s.owner_id) // public: anyone may edit it
 
             // Get original duration
             const origAudioRes = await api.get(`${API_V1}/download/${song.uuid}`)
@@ -1088,7 +1155,7 @@ test.describe('editor modal — destructive flows', () => {
         try {
             const libRes = await api.get(`${API_V1}/songs/library`)
             const songs = await libRes.json()
-            const song = songs.find((s: any) => s.properties && !s.parent_song_id)
+            const song = songs.find((s: any) => s.properties && !s.parent_song_id && !s.owner_id)
             expect(song, 'Need a root song in library').toBeTruthy()
 
             // Save a draft on the source song
@@ -1119,7 +1186,7 @@ test.describe('editor modal — destructive flows', () => {
         try {
             const libRes = await api.get(`${API_V1}/songs/library`)
             const songs = await libRes.json()
-            const root = songs.find((s: any) => s.properties && !s.parent_song_id)
+            const root = songs.find((s: any) => s.properties && !s.parent_song_id && !s.owner_id)
             expect(root, 'Need a root song in library').toBeTruthy()
 
             // Edit 1: root → child1
@@ -1164,7 +1231,7 @@ test.describe('editor modal — destructive flows', () => {
         try {
             const libRes = await api.get(`${API_V1}/songs/library`)
             const songs = await libRes.json()
-            const root = songs.find((s: any) => s.properties && !s.parent_song_id)
+            const root = songs.find((s: any) => s.properties && !s.parent_song_id && !s.owner_id)
             expect(root, 'Need a root song with properties in library').toBeTruthy()
 
             // Edit root → child
@@ -1206,7 +1273,7 @@ test.describe('editor modal — destructive flows', () => {
         try {
             const libRes = await api.get(`${API_V1}/songs/library`)
             const songs = await libRes.json()
-            const root = songs.find((s: any) => s.properties && !s.parent_song_id)
+            const root = songs.find((s: any) => s.properties && !s.parent_song_id && !s.owner_id)
             expect(root, 'Need a root song with properties in library').toBeTruthy()
 
             const result = await submitEditAndWait(api, root.uuid, { normalize: true })

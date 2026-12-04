@@ -83,28 +83,26 @@ export class EditorPage {
         await expect(this.page.getByTestId('song-card').first()).toBeVisible({ timeout: 10000 })
 
         const allCards = this.page.getByTestId('song-card')
-        let validCard: Locator | null = null
+        // Edit is only offered on public songs and your own, so try cards until one has it.
+        const edit = this.page.getByRole('button', { name: 'Edit', exact: true })
         const count = await allCards.count()
-        for (let i = 0; i < count; i++) {
+        let opened = false
+        for (let i = 0; i < count && !opened; i++) {
             const card = allCards.nth(i)
-            const text = await card.textContent()
-            if (text && text.trim().length > 0) {
-                validCard = card
-                break
+            if (!(await card.textContent())?.trim()) continue
+
+            await card.hover()
+            let kebabBtn = card.getByTestId('song-kebab')
+            if (await kebabBtn.count() === 0) kebabBtn = card.locator('button[title="more"]')
+            await kebabBtn.click()
+            if (await edit.waitFor({ timeout: 1000 }).then(() => true, () => false)) {
+                await edit.click()
+                opened = true
+            } else {
+                await kebabBtn.click()
             }
         }
-
-        if (!validCard) throw new Error('No song cards with track names found in library')
-
-        await validCard.hover()
-        let kebabBtn = validCard.getByTestId('song-kebab')
-        const kebabCount = await kebabBtn.count()
-        if (kebabCount === 0) {
-            kebabBtn = validCard.locator('button[title="more"]')
-        }
-        await kebabBtn.click()
-
-        await this.page.getByRole('button', { name: 'Edit', exact: true }).click()
+        if (!opened) throw new Error('No song in the library that this user may edit')
         await expect(this.modal).toBeVisible()
         return this.modal
     }

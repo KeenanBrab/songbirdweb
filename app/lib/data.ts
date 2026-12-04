@@ -475,6 +475,7 @@ async function fetchData<T>(args: {
 }
 
 export interface CurrentUser {
+  id?: string;
   username: string;
   role: string;
 }
@@ -1304,6 +1305,26 @@ export interface EditParams {
   properties_overrides?: Properties | null
   /** The editor's album pick; the server writes the three album tags from it. */
   album?: AlbumChoice | null
+  /** New art for the saved song; absent keeps the art it has. */
+  artwork?: ArtworkChoice | null
+}
+
+/** An https image address, a songbird song whose art to copy, or an upload waiting in staging. */
+export interface ArtworkChoice {
+  source: 'url' | 'song' | 'staged'
+  value: string
+}
+
+/** Where an upload waiting in staging is shown from; only its owner may. */
+export function stagedArtworkUrl(id: string): string {
+  return `${API_V1_PATH}/edit/staged-artwork/${id}`
+}
+
+/** Uploads an image to staging. No song changes until a save uses it. */
+export async function stageArtwork(file: File): Promise<{ id: string } | undefined> {
+  const formData = new FormData()
+  formData.append('file', file)
+  return fetchData<{ id: string }>({ url: `${API_V1}/edit/staged-artwork`, method: 'POST', rawBody: formData })
 }
 
 /** An existing album by id, or a new album by name (artist '' = the track artist). */
@@ -1424,6 +1445,8 @@ export interface EditJobResponse {
   result_song_id: string | null
   error: string | null
   lossless: boolean | null
+  /** The save went through, but the new art could not be stored. */
+  artwork_failed?: boolean
 }
 
 export async function createEditJob(
@@ -1600,12 +1623,6 @@ export async function publishSongs(songIds: string[]): Promise<number> {
   const result = await fetchData<{ published: number }>({ url: `${API_V1}/library/publish`, method: 'POST', body: { song_ids: songIds } })
   if (!result) throw new FetchError('failed to publish songs')
   return result.published
-}
-
-export async function uploadSongArtwork(songId: string, file: File): Promise<void> {
-  const formData = new FormData()
-  formData.append('file', file)
-  await fetchData({ url: `${API_V1}/songs/${songId}/artwork`, method: 'POST', rawBody: formData, responseType: ResponseTypes.none })
 }
 
 export type AudioFormat = 'mp3' | 'm4a'

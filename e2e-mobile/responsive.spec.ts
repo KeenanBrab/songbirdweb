@@ -1,6 +1,7 @@
 import { test, expect } from '../e2e/fixtures/test'
 import { login, apiLogin, pickFirstLibrarySong, API_V1 } from '../e2e/helpers'
 import { DownloadPage, LibraryPage, PlayerBar } from '../e2e/pages'
+import { editSongRoute } from '../e2e/routes'
 
 const LIBRARY = '/library'
 
@@ -43,6 +44,32 @@ test.describe('mobile responsive behaviors', () => {
     expect(menu.x).toBeGreaterThanOrEqual(0)
     expect(menu.x + menu.width).toBeLessThanOrEqual(vw)
     await expect(page.getByTestId('filter-saved')).toBeVisible()
+  })
+
+  test('editor properties: artwork beside its buttons, fields below, nothing overlapping', async ({ page }) => {
+    const api = await apiLogin()
+    const song = await pickFirstLibrarySong(api)
+    test.skip(!song, 'no library song to edit')
+    await page.goto(editSongRoute(song!.uuid))
+    const modal = page.getByTestId('editor-modal')
+    await modal.getByRole('button', { name: 'properties' }).click()
+    const column = modal.getByTestId('editor-artwork-column')
+    const box = async (l: ReturnType<typeof modal.locator>) => (await l.boundingBox())!
+    const art = await box(column.getByTestId('editor-artwork-caption').locator('..'))
+    const upload = await box(column.getByRole('button', { name: 'Upload image' }))
+    expect(art.width).toBeCloseTo(120, 0)
+    expect(upload.x).toBeGreaterThanOrEqual(art.x + art.width)
+    const col = await box(column)
+    const track = await box(modal.getByLabel('Track name'))
+    expect(track.y).toBeGreaterThanOrEqual(col.y + col.height)
+    const date = await box(modal.getByLabel('Release date'))
+    const number = await box(modal.getByLabel('Track number'))
+    expect(number.y).toBeGreaterThanOrEqual(date.y + date.height)
+    const disc = await box(modal.getByLabel('Disc count'))
+    expect(disc.x + disc.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+    const save = await box(modal.getByTestId('editor-save-block'))
+    expect(save.y).toBeGreaterThanOrEqual(disc.y + disc.height)
+    await api.dispose()
   })
 
   test('edits list opens on screen from the right-hand icon', async ({ page }) => {

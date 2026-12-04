@@ -15,7 +15,7 @@ export default async function AuthedGroupLayout({ children }: { children: React.
     const user = await fetchCurrentUser().catch(() => undefined)
     return (
         <ToastProvider><OfflineSaveProvider><PlayerProvider>
-            <UserProvider isAdmin={user?.role === 'admin'} username={user?.username ?? ''} userLoaded={user !== undefined}>
+            <UserProvider isAdmin={user?.role === 'admin'} username={user?.username ?? ''} userId={user?.id ?? ''} userLoaded={user !== undefined}>
                 <NavPendingProvider>
                     <NavBar />
                     <PendingRoute>{children}</PendingRoute>

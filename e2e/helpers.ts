@@ -125,7 +125,9 @@ export async function pickFirstLibrarySong(
     if (!res.ok()) return null
     const songs = await res.json()
     if (!Array.isArray(songs) || !songs.length) return null
-    const s = songs.find((x: any) => x?.uuid && x?.properties?.trackName) ?? songs[0]
+    // A public song first: anyone may draft and edit one.
+    const named = songs.filter((x: any) => x?.uuid && x?.properties?.trackName)
+    const s = named.find((x: any) => !x.owner_id) ?? named[0] ?? songs[0]
     return { uuid: s.uuid, track: s.properties?.trackName ?? '' }
 }
 
