@@ -16,7 +16,8 @@ import SuggestInput from './suggest-input'
 import ConfirmDialog from './confirm-dialog'
 import AlbumPicker from './album-picker'
 import { uncacheSong, cacheSong } from '../lib/offline'
-import { FaPlay, FaPause, FaTimes, FaUndo, FaRedo, FaTrash, FaCut, FaChevronDown, FaMusic } from 'react-icons/fa'
+import { FaPlay, FaPause, FaTimes, FaUndo, FaRedo, FaTrash, FaCut, FaChevronDown, FaMusic, FaSearch, FaUpload } from 'react-icons/fa'
+import { buttonClass } from './button'
 import { useRouter } from 'next/navigation'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '../lib/query-keys'
@@ -2424,8 +2425,9 @@ export default function EditorModal({
   const labelClass = 'flex items-center gap-1.5 text-xs text-gray-400'
   const inputClass = (field?: EditorField) => `w-full min-w-0 rounded-lg bg-gray-100 dark:bg-gray-900 border focus:border-sky-500 px-3 py-1.5 text-base md:text-sm outline-none transition-colors ${field && changed.has(field) ? 'border-sky-500/30' : 'border-transparent'}`
   const saving = jobStatus === 'submitting' || jobStatus === 'polling' || jobStatus === 'done'
-  // The properties tab is held to a readable width, its save controls with it.
-  const columnClass = tab === 'properties' ? 'w-full max-w-[1012px] mx-auto' : 'w-full'
+  // The properties tab is held to a readable width, its save controls with it,
+  // and starts at the left like the header, the tabs and the audio tab.
+  const columnClass = tab === 'properties' ? 'w-full max-w-[1012px]' : 'w-full'
   const numberPair = (field: EditorField, name: string, number: 'trackNumber' | 'discNumber', count: 'trackCount' | 'discCount') => (
     <div className="flex flex-col gap-1 min-w-0">
       <span className={labelClass}>{name} # / of {dot(field)}</span>
@@ -2903,23 +2905,27 @@ export default function EditorModal({
                 </span>
               </div>
               <div className="flex flex-col gap-2 flex-1 min-w-0 w-full pt-5 min-[700px]:pt-0">
-                <button
-                  type="button"
-                  data-testid="editor-find-btn"
-                  aria-expanded={findQuery !== null}
-                  onClick={() => setFindQuery(q => q === null ? `${props.trackName ?? ''} ${props.artistName ?? ''}`.trim() : null)}
-                  className="text-left text-sm px-3 py-2 rounded-lg border border-sky-500/50 text-sky-500 hover:border-sky-500 transition-colors"
-                >
-                  Find artwork &amp; details…
-                </button>
-                <button
-                  type="button"
-                  onClick={() => artworkInputRef.current?.click()}
-                  disabled={uploading || saving}
-                  className="text-left text-sm px-3 py-2 rounded-lg bg-gray-100 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 hover:border-sky-500 text-gray-400 hover:text-sky-500 transition-colors disabled:opacity-40"
-                >
-                  {uploading ? 'Uploading…' : 'Upload image'}
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    data-testid="editor-find-btn"
+                    aria-expanded={findQuery !== null}
+                    onClick={() => setFindQuery(q => q === null ? `${props.trackName ?? ''} ${props.artistName ?? ''}`.trim() : null)}
+                    className={`${buttonClass('primary')} flex items-center gap-1.5`}
+                  >
+                    <FaSearch size={10} />
+                    find art &amp; details
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => artworkInputRef.current?.click()}
+                    disabled={uploading || saving}
+                    className={`${buttonClass()} flex items-center gap-1.5`}
+                  >
+                    <FaUpload size={10} />
+                    {uploading ? 'uploading…' : 'upload'}
+                  </button>
+                </div>
                 {artwork && (
                   <button type="button" onClick={() => setArtwork(null)} className="text-left text-xs text-gray-400 hover:text-red-400 transition-colors">
                     Keep saved artwork

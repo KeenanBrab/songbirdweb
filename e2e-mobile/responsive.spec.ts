@@ -56,7 +56,7 @@ test.describe('mobile responsive behaviors', () => {
     const column = modal.getByTestId('editor-artwork-column')
     const box = async (l: ReturnType<typeof modal.locator>) => (await l.boundingBox())!
     const art = await box(column.getByTestId('editor-artwork-caption').locator('..'))
-    const upload = await box(column.getByRole('button', { name: 'Upload image' }))
+    const upload = await box(column.getByRole('button', { name: 'upload' }))
     expect(art.width).toBeCloseTo(120, 0)
     expect(upload.x).toBeGreaterThanOrEqual(art.x + art.width)
     const col = await box(column)

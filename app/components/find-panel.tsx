@@ -4,6 +4,7 @@ import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-qu
 import { FaMusic, FaTimes } from 'react-icons/fa'
 import { ArtImage } from './art-image'
 import { artworkUrl, fetchPropertiesFromItunes, searchSongbird, songArtworkUrl } from '../lib/data'
+import { useDebouncedValue } from '../lib/use-debounce'
 import { hitArtwork, isSavableArtUrl, type FindHit } from '../lib/editor-form'
 
 const SONGBIRD_PAGE = 5
@@ -33,15 +34,18 @@ interface Props {
 /** The editor's search for artwork and details: songs on songbird, then iTunes. */
 export default function FindPanel({ songId, initialQuery, onUse, onClose, disabled }: Props) {
     const [text, setText] = useState(initialQuery)
+    // iTunes is searched on Enter: it is Apple's, and rate limited. Songbird
+    // follows the box as you type.
     const [query, setQuery] = useState(initialQuery.trim())
+    const typed = useDebouncedValue(text.trim())
     const [source, setSource] = useState<Source>('all')
     const [itunesShown, setItunesShown] = useState(ITUNES_PAGE)
 
     // Each page asks for one more than it shows, which says whether there is another.
     const songbird = useInfiniteQuery({
-        queryKey: ['find', 'songbird', query, songId],
+        queryKey: ['find', 'songbird', typed, songId],
         queryFn: async ({ pageParam }) => {
-            const found = await searchSongbird(query, SONGBIRD_PAGE + 1, pageParam)
+            const found = await searchSongbird(typed, SONGBIRD_PAGE + 1, pageParam)
             const hits = found.slice(0, SONGBIRD_PAGE)
                 .filter(s => s.uuid !== songId)
                 .map((s): FindHit => ({ source: 'songbird', songId: s.uuid, albumId: s.album_id ?? null, artworkCached: s.artwork_cached, artworkVersion: s.artwork_updated_at, properties: s.properties }))
@@ -49,7 +53,7 @@ export default function FindPanel({ songId, initialQuery, onUse, onClose, disabl
         },
         initialPageParam: 0,
         getNextPageParam: page => page.next,
-        enabled: !!query && source !== 'itunes',
+        enabled: !!typed && source !== 'itunes',
         placeholderData: keepPreviousData,
         retry: false,
     })
@@ -72,9 +76,9 @@ export default function FindPanel({ songId, initialQuery, onUse, onClose, disabl
         setItunesShown(ITUNES_PAGE)
     }
 
-    const group = (name: string, result: GroupResult) => (
+    const group = (name: string, result: GroupResult, hint?: string) => (
         <section data-testid={`find-group-${name.toLowerCase()}`} className="flex flex-col">
-            <h3 className="text-xs font-medium text-gray-400 py-1">{name}</h3>
+            <h3 className="text-xs font-medium text-gray-400 py-1">{name}{hint && <span className="font-normal"> · {hint}</span>}</h3>
             {result.hits?.length === 0 && !result.failed && <p className="text-xs text-gray-400 py-1">No results</p>}
             {!result.hits && !result.failed && <p className="text-xs text-gray-400 py-1">Searching…</p>}
             {/* Rows left over from the previous search can be read, not used. */}
@@ -105,7 +109,7 @@ export default function FindPanel({ songId, initialQuery, onUse, onClose, disabl
                 ))}
             </div>
             <p className="text-xs text-gray-400">Nothing is kept until Save to Library.</p>
-            {query && source !== 'itunes' && group('Songbird', {
+            {typed && source !== 'itunes' && group('Songbird', {
                 hits: songbird.data?.pages.flatMap(p => p.hits),
                 failed: songbird.isError,
                 stale: songbird.isPlaceholderData,
@@ -118,7 +122,7 @@ export default function FindPanel({ songId, initialQuery, onUse, onClose, disabl
                 stale: itunes.isPlaceholderData,
                 fetching: itunes.isFetching,
                 more: (itunes.data?.length ?? 0) > itunesShown ? () => setItunesShown(n => n + ITUNES_PAGE) : undefined,
-            })}
+            }, text.trim() && text.trim() !== query ? 'press Enter to search' : undefined)}
         </div>
     )
 }
