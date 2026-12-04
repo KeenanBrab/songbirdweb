@@ -2905,7 +2905,7 @@ export default function EditorModal({
                 </span>
               </div>
               <div className="flex flex-col gap-2 flex-1 min-w-0 w-full pt-5 min-[700px]:pt-0">
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-col items-start gap-2">
                   <button
                     type="button"
                     data-testid="editor-find-btn"
@@ -2946,6 +2946,14 @@ export default function EditorModal({
                 />
               </div>
             </div>
+
+            {/* On a phone the search opens under the artwork, where it was asked
+                for; wider, it spans both columns under the fields. */}
+            {findQuery !== null && (
+              <div className="min-w-0 min-[700px]:col-span-2 min-[700px]:order-last">
+                <FindPanel songId={songId} initialQuery={findQuery} onUse={handleUseHit} onClose={() => setFindQuery(null)} disabled={saving} />
+              </div>
+            )}
 
             {/* fields */}
             <div className="flex flex-col gap-3 min-w-0">
@@ -3017,9 +3025,6 @@ export default function EditorModal({
               </div>
             </div>
           </div>
-          {findQuery !== null && (
-            <FindPanel songId={songId} initialQuery={findQuery} onUse={handleUseHit} onClose={() => setFindQuery(null)} disabled={saving} />
-          )}
         </div>
 
         {/* save controls, under both tabs */}

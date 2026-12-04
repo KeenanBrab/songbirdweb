@@ -93,7 +93,7 @@ export default function FindPanel({ songId, initialQuery, onUse, onClose, disabl
     )
 
     return (
-        <div data-testid="find-panel" className="mt-5 rounded-xl border border-gray-200 dark:border-gray-800 p-3 flex flex-col gap-2">
+        <div data-testid="find-panel" className="rounded-xl border border-gray-200 dark:border-gray-800 p-3 flex flex-col gap-2">
             <form onSubmit={search} className="flex gap-2 items-center">
                 <input autoFocus aria-label="Search artwork and details" value={text} onChange={e => setText(e.target.value)}
                     className="flex-1 min-w-0 rounded-lg bg-gray-100 dark:bg-gray-900 border border-transparent focus:border-sky-500 px-3 py-1.5 text-base md:text-sm outline-none" />
