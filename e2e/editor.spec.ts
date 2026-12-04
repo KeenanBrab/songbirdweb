@@ -51,7 +51,7 @@ test.describe('editor modal', () => {
         await expect(editor.propertiesTab).toBeVisible({ timeout: 15000 })
         await editor.propertiesTab.click()
         await expect(page.getByText('Artwork', { exact: true })).toBeVisible()
-        await expect(page.getByRole('button', { name: /upload image/i })).toBeVisible()
+        await expect(page.getByRole('button', { name: /^upload$/i })).toBeVisible()
     })
 
     test('waveform loads and preview-with-edits button becomes active', async ({ page }) => {
