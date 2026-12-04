@@ -7,11 +7,12 @@ import { queryKeys } from '../../../../lib/query-keys'
 import { useUser } from '../../../../lib/user-context'
 import EditorModal from '../../../../components/editor-modal'
 import QueryError from '../../../../components/query-error'
+import { canEditSong } from '../../../../lib/editor-form'
 import { FaTimes } from 'react-icons/fa'
 
 export default function EditPage({ params }: { params: Promise<{ id: string }> }) {
     const { id } = use(params)
-    const { isAdmin } = useUser()
+    const { isAdmin, userId } = useUser()
     const router = useRouter()
     const mountedSongRef = useRef<LibrarySong | null>(null)
     const [editorKey, setEditorKey] = useState(0)
@@ -43,7 +44,8 @@ export default function EditPage({ params }: { params: Promise<{ id: string }> }
         )
     }
 
-    if (!canRender) {
+    const locked = !!canRender && !canEditSong(renderSong.owner_id, userId)
+    if (!canRender || locked) {
         return (
             <div className="fixed inset-0 z-[60] bg-white dark:bg-gray-950 flex flex-col overflow-y-auto">
                 <div className="flex items-center gap-3 px-4 py-3 border-b border-gray-100 dark:border-gray-800 shrink-0">
@@ -54,7 +56,7 @@ export default function EditPage({ params }: { params: Promise<{ id: string }> }
                 </div>
                 <div className="flex flex-col items-center justify-center flex-1 gap-4 p-6">
                     {error && <QueryError error={error} retry={refetch} context="song editor" />}
-                    {!error && <p className="text-gray-400 text-sm">song not found</p>}
+                    {!error && <p className="text-gray-400 text-sm">{locked ? 'this is another user\u2019s private song; only they can edit it' : 'song not found'}</p>}
                 </div>
             </div>
         )
@@ -67,7 +69,6 @@ export default function EditPage({ params }: { params: Promise<{ id: string }> }
             properties={renderSong.properties!}
             artworkCached={renderSong.artwork_cached}
             artworkUpdatedAt={renderSong.artwork_updated_at}
-            ownerId={renderSong.owner_id}
             parentSongId={renderSong.parent_song_id}
             rootSongId={renderSong.root_song_id}
             isAdmin={isAdmin}

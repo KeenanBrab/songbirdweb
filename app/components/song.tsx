@@ -17,6 +17,7 @@ import { isCurrentSelector } from "../lib/player-store";
 import { useRenderCount } from "../lib/perf";
 import { useToast } from "./toast";
 import { routes, editSongRoute } from "../lib/routes";
+import { canEditSong } from "../lib/editor-form";
 import { useUser } from "../lib/user-context";
 import { useOnline } from "../lib/use-online";
 import CommunityBadge from "./community-badge";
@@ -48,7 +49,7 @@ function SongInner({ song, selected, onClick, inLibrary: initialInLibrary, cache
     queueStyle?: boolean,
 }) {
     useRenderCount('row')
-    const { isAdmin } = useUser()
+    const { isAdmin, userId } = useUser()
     const online = useOnline()
     const router = useRouter()
     const [inLibrary, setInLibrary] = useState(initialInLibrary)
@@ -336,12 +337,12 @@ function SongInner({ song, selected, onClick, inLibrary: initialInLibrary, cache
                 )}
                 {inLibrary && (<>
                     <div className="my-1 border-t border-gray-100 dark:border-gray-700" />
-                    <button onClick={() => { closeKebab(); openEditor() }}
+                    {canEditSong(song.owner_id, userId) && <button onClick={() => { closeKebab(); openEditor() }}
                         disabled={!online}
                         className={`whitespace-nowrap flex items-center justify-between w-full text-left px-3 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-700 active:bg-gray-100 dark:active:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed touch-manipulation ${hasDraft ? 'text-amber-500' : ''}`}>
                         Edit
                         {hasDraft && <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />}
-                    </button>
+                    </button>}
                 </>)}
             </div>
         </>,
@@ -524,6 +525,7 @@ const Song = memo(SongInner, (prev, next) => (
     prev.song.artworkUpdatedAt === next.song.artworkUpdatedAt &&
     prev.song.parentSongId === next.song.parentSongId &&
     prev.song.rootSongId === next.song.rootSongId &&
+    prev.song.owner_id === next.song.owner_id &&
     prev.selected === next.selected &&
     prev.inLibrary === next.inLibrary &&
     prev.cachedOffline === next.cachedOffline &&

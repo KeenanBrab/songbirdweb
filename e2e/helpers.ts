@@ -125,7 +125,9 @@ export async function pickFirstLibrarySong(
     if (!res.ok()) return null
     const songs = await res.json()
     if (!Array.isArray(songs) || !songs.length) return null
-    const s = songs.find((x: any) => x?.uuid && x?.properties?.trackName) ?? songs[0]
+    // A public song first: anyone may draft and edit one.
+    const named = songs.filter((x: any) => x?.uuid && x?.properties?.trackName)
+    const s = named.find((x: any) => !x.owner_id) ?? named[0] ?? songs[0]
     return { uuid: s.uuid, track: s.properties?.trackName ?? '' }
 }
 
@@ -255,6 +257,35 @@ export async function playLibraryPaused(
 export async function publicAlbumSong(api: APIRequestContext) {
     const library = await (await api.get(`${API_V1}/songs/library`)).json()
     return library.find((s: any) => s.album_id && !s.owner_id && s.properties?.trackName)
+}
+
+// The first public song (anyone may edit one) that also passes `where`.
+export function pickPublicSong<T extends { owner_id?: string | null }>(songs: T[], where: (song: T) => boolean = () => true): T | undefined {
+    return songs.find(s => !s.owner_id && where(s))
+}
+
+// The id of the first song card on the page that this user may edit: a public song or
+// their own. Others' private copies can be in a library, and only play there.
+export async function editableCardId(page: Page): Promise<string> {
+    // page.request shares the browser's cookies.
+    const me = await (await page.request.get(`${API_V1}/auth/me`)).json() as { id: string }
+    const songs = await (await page.request.get(`${API_V1}/songs/library`)).json() as { uuid: string; owner_id: string | null }[]
+    const editable = new Set(songs.filter(s => !s.owner_id || s.owner_id === me.id).map(s => s.uuid))
+    const shown = await page.getByTestId('song-card').evaluateAll(cards => cards.map(c => c.getAttribute('data-song-id') ?? ''))
+    const id = shown.find(s => editable.has(s))
+    if (!id) throw new Error('No song in the library that this user may edit')
+    return id
+}
+
+// Watches for the redirect a finished save makes, `/library?song=<id>`, which the
+// page may leave again before a URL assertion reads it. Call before saving.
+export function captureSavedSongId(page: Page): () => string | null {
+    let saved: string | null = null
+    page.on('framenavigated', frame => {
+        const m = frame.url().match(/\/library\?.*song=([a-f0-9-]+)/)
+        if (frame === page.mainFrame() && m) saved = m[1]
+    })
+    return () => saved
 }
 
 export function isAudioPlaying(page: Page): Promise<boolean> {

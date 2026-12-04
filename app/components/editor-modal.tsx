@@ -6,15 +6,18 @@ import WaveSurfer from 'wavesurfer.js'
 import RegionsPlugin from 'wavesurfer.js/plugins/regions'
 import {
   DOWNLOAD_URL, createEditJob, deleteEditDraft, Cut, EditParams, FadeEdit, fetchEditDraft,
-  pollEditJob, Properties, saveEditDraft, songArtworkUrl, artworkUrl,
-  addToLibrary, removeFromLibrary, restoreSong, fetchSongById, removeServerOfflineSong, uploadSongArtwork, API_V1,
-  fetchSongEligibility, SongEligibility, isLosslessEligible, type AlbumChoice,
+  pollEditJob, Properties, saveEditDraft, songArtworkUrl, artworkUrl, stageArtwork, stagedArtworkUrl,
+  addToLibrary, removeFromLibrary, restoreSong, fetchSongById, removeServerOfflineSong,
+  fetchSongEligibility, SongEligibility, isLosslessEligible, type AlbumChoice, type ArtworkChoice,
 } from '../lib/data'
+import { isApiArtUrl, applyAll, applyArtwork, changedFields, cleanDraftOverrides, isSavableArtUrl, overridesToSend, undoFill, type EditorField, type EditorForm, type FindHit } from '../lib/editor-form'
+import FindPanel from './find-panel'
+import SuggestInput from './suggest-input'
 import ConfirmDialog from './confirm-dialog'
 import AlbumPicker from './album-picker'
 import { uncacheSong, cacheSong } from '../lib/offline'
-import { FaPlay, FaPause, FaTimes, FaUndo, FaRedo, FaTrash, FaCut, FaChevronDown } from 'react-icons/fa'
-import Image from 'next/image'
+import { FaPlay, FaPause, FaTimes, FaUndo, FaRedo, FaTrash, FaCut, FaChevronDown, FaMusic, FaSearch, FaUpload } from 'react-icons/fa'
+import { buttonClass } from './button'
 import { useRouter } from 'next/navigation'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '../lib/query-keys'
@@ -70,12 +73,18 @@ const DEFAULT_PARAMS: EditParams = {
   cuts: [],
 }
 
-function stripClientIds(params: EditParams): EditParams {
+// The audio edits only, as the API takes them. Properties, album and artwork are
+// added from their own state, and never carry over into a new copy's draft.
+function stripClientIds({ trim_start, trim_end, volume, fades, speed, normalize, cuts }: EditParams): EditParams {
   return {
-    ...params,
-    cuts: params.cuts.map(({ start, end, fade_in, fade_out }) => ({ start, end, fade_in, fade_out })),
-    fades: params.fades.map(({ start, end, type }) => ({ start, end, type })),
+    trim_start, trim_end, volume, speed, normalize,
+    cuts: cuts.map(({ start, end, fade_in, fade_out }) => ({ start, end, fade_in, fade_out })),
+    fades: fades.map(({ start, end, type }) => ({ start, end, type })),
   }
+}
+
+function paramsChanged(p: EditParams) {
+  return p.trim_start !== 0 || p.trim_end !== null || p.volume !== 1 || p.fades.length > 0 || p.speed !== 1 || p.normalize || p.cuts.length > 0
 }
 
 const DRAFT_EXPIRY_DAYS = 30
@@ -112,8 +121,6 @@ interface Props {
   properties: Properties
   artworkCached?: boolean
   artworkUpdatedAt?: number | null
-  // The song's owner; null for a shared song, whose existing art only an admin may replace.
-  ownerId?: string | null
   parentSongId?: string | null
   rootSongId?: string | null
   isAdmin: boolean
@@ -121,7 +128,7 @@ interface Props {
 }
 
 export default function EditorModal({
-  songId, properties: initialProperties, artworkCached, artworkUpdatedAt, ownerId, parentSongId, rootSongId, isAdmin, onRetryAudio,
+  songId, properties: initialProperties, artworkCached, artworkUpdatedAt, parentSongId, rootSongId, isAdmin, onRetryAudio,
 }: Props) {
   const router = useRouter()
   const queryClient = useQueryClient()
@@ -278,10 +285,19 @@ export default function EditorModal({
   const albumChoiceRef = useRef<AlbumChoice | null>(null)
   const initialPropsRef = useRef<Properties>(initialProperties)
   const [publishAsOriginal, setPublishAsOriginal] = useState(false)
-  const [artworkPreviewError, setArtworkPreviewError] = useState(false)
-  // The song's own art once replaced here: its new version, so the URL is new everywhere.
-  const [replacedArt, setReplacedArt] = useState<{ version: number | null } | null>(null)
-  const [artworkUploadStatus, setArtworkUploadStatus] = useState<'idle' | 'uploading' | 'done' | 'error'>('idle')
+  // New artwork picked in this edit; the song keeps its own until a save.
+  const [artwork, setArtwork] = useState<ArtworkChoice | null>(null)
+  const artworkRef = useRef<ArtworkChoice | null>(null)
+  // The search for artwork and details: the query it opened with, or null when shut.
+  const [findQuery, setFindQuery] = useState<string | null>(null)
+  // Art versions of songbird songs whose artwork is picked, for their preview URLs.
+  const [pickedVersions, setPickedVersions] = useState<Record<string, number>>({})
+  const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState<string | null>(null)
+  // The stored draft holds something, so undoing it all must be stored too.
+  const draftHasContentRef = useRef(false)
+  // While a save runs it owns the draft: an autosave then could bring back one it used.
+  const savingRef = useRef(false)
   const [extraPropsOpen, setExtraPropsOpen] = useState(false)
   const artworkInputRef = useRef<HTMLInputElement>(null)
 
@@ -484,14 +500,18 @@ export default function EditorModal({
         setDraftUpdatedAt(draftWithMeta.updated_at)
         const cuts: Cut[] = (draft.cuts ?? []).map(c => ({ ...c, fade_in: c.fade_in ?? 0, fade_out: c.fade_out ?? 0, id: makeLocalId() }))
         const fades: FadeEdit[] = (draft.fades ?? []).map(f => ({ ...f, id: makeLocalId() }))
-        const p = { ...draft, cuts, fades }
+        const p = { ...stripClientIds({ ...draft, cuts: [], fades: [] }), cuts, fades }
         setParams(p)
         if (wsReadyRef.current) { syncCutRegions(cuts); syncFadeRegions(fades) }
         albumChoiceRef.current = draft.album ?? null
-        if (draft.properties_overrides) {
-          const merged = { ...initialPropsRef.current, ...draft.properties_overrides }
+        draftHasContentRef.current = paramsChanged(p) || !!(draft.properties_overrides || draft.album || draft.artwork)
+        if (draft.properties_overrides || draft.artwork) {
           propsHydrated.current = false  // hydration shouldn't trigger autosave
-          setProps(merged)
+          if (draft.properties_overrides) {
+            const saved = initialPropsRef.current
+            setProps({ ...saved, ...cleanDraftOverrides({ ...saved, ...draft.properties_overrides }, saved) })
+          }
+          setArtwork(draft.artwork ?? null)
         }
       }
     }).catch(() => {})
@@ -627,26 +647,73 @@ export default function EditorModal({
     return null
   }, [])
 
-  // debounced auto-save (params + current properties_overrides)
+  // What a draft or a save holds now.
+  const editContent = useCallback((p: EditParams): EditParams => ({
+    ...stripClientIds(p),
+    properties_overrides: overridesToSend(propsOverridesIfChanged(), initialPropsRef.current),
+    album: albumChoiceRef.current,
+    artwork: artworkRef.current,
+  }), [propsOverridesIfChanged])
+
+  // Stores the draft, unless there is nothing to store and nothing stored to clear.
+  const storeDraft = useCallback(async (p: EditParams): Promise<boolean> => {
+    const content = editContent(p)
+    const hasContent = paramsChanged(p) || !!(content.properties_overrides || content.album || content.artwork)
+    if (!hasContent && !draftHasContentRef.current) return false
+    // A draft emptied of everything is deleted, so it leaves the drafts list.
+    if (hasContent) await saveEditDraft(activeSongIdRef.current, content)
+    else await deleteEditDraft(activeSongIdRef.current)
+    draftHasContentRef.current = hasContent
+    return true
+  }, [editContent])
+
+  // debounced auto-save
   const scheduleSave = useCallback((p: EditParams) => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+    if (savingRef.current) return
     saveTimerRef.current = setTimeout(() => {
-      const overrides = propsOverridesIfChanged()
-      const isDefault = p.trim_start === 0 && p.trim_end === null && p.volume === 1 &&
-        p.fades.length === 0 && p.speed === 1 && !p.normalize && p.cuts.length === 0
-      if (isDefault && !overrides && !albumChoiceRef.current) return
-      saveEditDraft(activeSongIdRef.current, { ...stripClientIds(p), properties_overrides: overrides, album: albumChoiceRef.current })
-        .then(() => fetchSongEligibility(activeSongIdRef.current).then(e => setEligibility(e ?? null)))
+      storeDraft(p)
+        .then(stored => stored ? fetchSongEligibility(activeSongIdRef.current).then(e => setEligibility(e ?? null)) : undefined)
         .catch(() => {})
     }, 1000)
-  }, [propsOverridesIfChanged])
+  }, [storeDraft])
 
-  // autosave when properties change (skip the initial mount + draft hydration)
+  // autosave when properties or artwork change (skip the initial mount + draft hydration)
   useEffect(() => {
     propsRef.current = props
+    artworkRef.current = artwork
     if (!propsHydrated.current) { propsHydrated.current = true; return }
     scheduleSave(paramsRef.current)
-  }, [props, scheduleSave])
+  }, [props, artwork, scheduleSave])
+
+  // A draft names a songbird song's artwork by id alone: look up its current version.
+  useEffect(() => {
+    if (artwork?.source !== 'song' || artwork.value in pickedVersions) return
+    const id = artwork.value
+    fetchSongById(id)
+      .then(s => { if (s) setPickedVersions(v => ({ ...v, [id]: s.artwork_updated_at ?? 0 })) })
+      .catch(() => {})
+  }, [artwork, pickedVersions])
+
+  // --- filling from a search result ---
+  const currentForm = (): EditorForm => ({ props: propsRef.current, artwork: artworkRef.current, album: albumChoiceRef.current })
+
+  function setForm(form: EditorForm) {
+    propsRef.current = form.props
+    artworkRef.current = form.artwork
+    albumChoiceRef.current = form.album
+    setProps(form.props)
+    setArtwork(form.artwork)
+  }
+
+  function handleUseHit(hit: FindHit, what: 'artwork' | 'all') {
+    if (hit.source === 'songbird') setPickedVersions(v => ({ ...v, [hit.songId]: hit.artworkVersion ?? 0 }))
+    const before = currentForm()
+    const after = (what === 'all' ? applyAll : applyArtwork)(before, hit, initialPropsRef.current)
+    setForm(after)
+    showToast(what === 'all' ? 'details filled in' : 'artwork picked', false, undefined,
+      { label: 'Undo', run: () => setForm(undoFill(currentForm(), before, after)) })
+  }
 
   // init WaveSurfer
   useEffect(() => {
@@ -1872,14 +1939,9 @@ export default function EditorModal({
   }
 
   async function handleSaveDraft() {
-    const p = paramsRef.current
-    const overrides = propsOverridesIfChanged()
-    const isDefault = p.trim_start === 0 && p.trim_end === null && p.volume === 1 &&
-      p.fades.length === 0 && p.speed === 1 && !p.normalize && p.cuts.length === 0
-    if (isDefault && !overrides && !albumChoiceRef.current) return
     setDraftSaveStatus('saving')
     try {
-      await saveEditDraft(activeSongIdRef.current, { ...stripClientIds(p), properties_overrides: overrides, album: albumChoiceRef.current })
+      if (!await storeDraft(paramsRef.current)) { setDraftSaveStatus('idle'); return }
       setDraftSaveStatus('saved')
       setTimeout(() => setDraftSaveStatus('idle'), 2000)
       fetchSongEligibility(activeSongIdRef.current).then(e => setEligibility(e ?? null)).catch(() => {})
@@ -1890,10 +1952,30 @@ export default function EditorModal({
     }
   }
 
+  async function handleUpload(file: File) {
+    setUploading(true)
+    setUploadError(null)
+    try {
+      const staged = await stageArtwork(file)
+      if (!staged) throw new Error('not signed in')
+      setArtwork({ source: 'staged', value: staged.id })
+      setProps(p => ({ ...p, artworkUrl100: initialPropsRef.current.artworkUrl100 }))
+    } catch (err) {
+      const status = (err as { status?: number }).status
+      setUploadError(status === 413 ? 'image is over 10 MB'
+        : status === 409 ? 'too many unsaved uploads; save or discard a draft first'
+        : status === 400 || status === 422 ? 'not a usable image'
+        : 'upload failed')
+    } finally {
+      setUploading(false)
+    }
+  }
+
   async function handleDiscard() {
     if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null }
     try {
       await deleteEditDraft(activeSongIdRef.current)
+      draftHasContentRef.current = false
     } catch {
       showToast('could not discard draft, try again', true)
       return
@@ -1915,6 +1997,7 @@ export default function EditorModal({
     redoStackRef.current = []
     setCanUndo(false)
     setCanRedo(false)
+    savingRef.current = false
     setJobStatus('idle')
     setWsReady(false)
     setOrigReady(false)
@@ -1966,20 +2049,24 @@ export default function EditorModal({
 
   async function handleSave() {
     setJobStatus('submitting')
-    const overrides = propsOverridesIfChanged()
-    const sendOverrides = overrides && overrides.artworkUrl100?.startsWith(API_V1)
-      ? { ...overrides, artworkUrl100: initialPropsRef.current.artworkUrl100 }
-      : overrides
-    const paramsToSend = { ...stripClientIds(paramsRef.current), properties_overrides: sendOverrides, album: albumChoiceRef.current }
+    savingRef.current = true
+    const saveFailed = () => {
+      savingRef.current = false
+      setJobStatus('idle')
+      scheduleSave(paramsRef.current)
+    }
+    // A pending autosave would land after the save has used the draft.
+    if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null }
+    const paramsToSend = editContent(paramsRef.current)
     let job
     try {
       job = await createEditJob(songId, paramsToSend, overwrite, isAdmin && publishAsOriginal)
     } catch (err: unknown) {
-      setJobStatus('idle')
+      saveFailed()
       showToast((err as { status?: number })?.status === 0 ? 'server unavailable' : 'save failed', true)
       return
     }
-    if (!job) { setJobStatus('idle'); showToast('failed to start save', true); return }
+    if (!job) { saveFailed(); showToast('failed to start save', true); return }
     setJobStatus('polling')
     if (pollIntervalRef.current) pollIntervalRef.current()
     let attempts = 0
@@ -1989,7 +2076,7 @@ export default function EditorModal({
       if (!result || attempts > 60) {
         pollIntervalRef.current?.()
         pollIntervalRef.current = null
-        setJobStatus('idle')
+        saveFailed()
         showToast('save timed out', true, result?.error ?? undefined)
         return
       }
@@ -2005,6 +2092,13 @@ export default function EditorModal({
           uncacheSong(activeSongIdRef.current).then(() => cacheSong(activeSongIdRef.current))
         }
         const landId = (!overwrite && result.result_song_id) ? result.result_song_id : activeSongIdRef.current
+        if (result.artwork_failed) {
+          showToast('saved, but the new artwork could not be stored', true)
+        } else if (overwrite && (paramsToSend.artwork || paramsToSend.properties_overrides?.artworkUrl100 !== initialPropsRef.current.artworkUrl100)) {
+          // The same song with new art: the player bar needs its new version.
+          const fresh = await fetchSongById(landId).catch(() => undefined)
+          if (fresh) window.dispatchEvent(new CustomEvent(EVENTS.artworkChanged, { detail: { songId: landId, version: fresh.artwork_updated_at ?? null } }))
+        }
         if (!overwrite && result.result_song_id) {
           await saveEditDraft(result.result_song_id, stripClientIds(paramsRef.current))
         }
@@ -2018,14 +2112,10 @@ export default function EditorModal({
       if (result.status === 'failed') {
         pollIntervalRef.current?.()
         pollIntervalRef.current = null
-        setJobStatus('idle')
+        saveFailed()
         showToast('save failed', true, result.error ?? undefined)
       }
     } })
-  }
-
-  function paramsChanged(p: EditParams) {
-    return p.trim_start !== 0 || p.trim_end !== null || p.volume !== 1 || p.fades.length > 0 || p.speed !== 1 || p.normalize || p.cuts.length > 0
   }
 
   async function handleClose() {
@@ -2037,7 +2127,7 @@ export default function EditorModal({
       router.push(`${routes.library}?song=${activeSongId}`)
       return
     }
-    const hasOverrides = Boolean(propsOverridesIfChanged())
+    const hasOverrides = Boolean(propsOverridesIfChanged() || artworkRef.current)
     if ((paramsChanged(params) || hasOverrides) && !localStorage.getItem(DRAFT_SKIP_KEY)) {
       setCloseConfirm(true)
       try {
@@ -2321,12 +2411,35 @@ export default function EditorModal({
 
   const trimEnd = params.trim_end ?? duration
   const resultDuration = trimEnd - params.trim_start
-  // The API refuses a replace of a shared song's art by a non-admin; don't offer it.
-  const artworkLocked = !isAdmin && ownerId == null && !!artworkCached
-  const artSrc = songArtworkUrl(songId, artworkCached || !!replacedArt, initialProperties.artworkUrl100, 200, replacedArt ? replacedArt.version : artworkUpdatedAt)
-  const artworkPreviewSrc = props.artworkUrl100 && !artworkPreviewError
-    ? artworkUrl(props.artworkUrl100, 200)
+  const savedArt = songArtworkUrl(songId, artworkCached, initialProperties.artworkUrl100, 600, artworkUpdatedAt)
+  const typedArt = props.artworkUrl100 !== initialProperties.artworkUrl100 && isSavableArtUrl(props.artworkUrl100 ?? '') ? artworkUrl(props.artworkUrl100, 600) : null
+  const newArt = artwork?.source === 'staged' ? stagedArtworkUrl(artwork.value)
+    : artwork?.source === 'url' ? artworkUrl(artwork.value, 600)
+    : artwork?.source === 'song' ? songArtworkUrl(artwork.value, true, undefined, 600, pickedVersions[artwork.value])
+    : typedArt
+  const shownArt = newArt ?? savedArt
+  const changed = changedFields(props, artwork, initialProperties)
+  const dot = (field: EditorField) => changed.has(field)
+    ? <i aria-hidden data-testid={`changed-${field}`} className="inline-block w-1.5 h-1.5 rounded-full bg-sky-500" />
     : null
+  const labelClass = 'flex items-center gap-1.5 text-xs text-gray-400'
+  const inputClass = (field?: EditorField) => `w-full min-w-0 rounded-lg bg-gray-100 dark:bg-gray-900 border focus:border-sky-500 px-3 py-1.5 text-base md:text-sm outline-none transition-colors ${field && changed.has(field) ? 'border-sky-500/30' : 'border-transparent'}`
+  const saving = jobStatus === 'submitting' || jobStatus === 'polling' || jobStatus === 'done'
+  // The properties tab is held to a readable width, its save controls with it,
+  // and starts at the left like the header, the tabs and the audio tab.
+  const columnClass = tab === 'properties' ? 'w-full max-w-[1012px]' : 'w-full'
+  const numberPair = (field: EditorField, name: string, number: 'trackNumber' | 'discNumber', count: 'trackCount' | 'discCount') => (
+    <div className="flex flex-col gap-1 min-w-0">
+      <span className={labelClass}>{name} # / of {dot(field)}</span>
+      <div className="flex gap-1">
+        {([[number, `${name} number`], [count, `${name} count`]] as const).map(([key, aria]) => (
+          <input key={key} type="number" aria-label={aria} value={props[key] ?? ''}
+            onChange={e => setProps(p => ({ ...p, [key]: parseInt(e.target.value) || 0 }))}
+            className={inputClass(field)} />
+        ))}
+      </div>
+    </div>
+  )
 
   const btnPrimary = 'px-3 py-1 rounded-full text-sm font-medium transition-colors disabled:opacity-40 bg-sky-500 hover:bg-sky-400 text-white'
   const btnGhost = 'text-gray-400 hover:text-sky-500 transition-colors disabled:opacity-30'
@@ -2347,8 +2460,8 @@ export default function EditorModal({
     >
         {/* header */}
         <div className="flex items-center gap-3 px-4 py-3 border-b border-gray-100 dark:border-gray-800 shrink-0">
-          {artSrc && (
-            <ArtImage src={artSrc} alt="" width={36} height={36} className="rounded shrink-0 object-cover" unoptimized={!!artworkCached || !!replacedArt} fallback={null} />
+          {shownArt && (
+            <ArtImage src={shownArt} alt="" width={36} height={36} className="rounded shrink-0 object-cover w-9 h-9" unoptimized fallback={null} />
           )}
           <div className="flex-1 min-w-0">
             <p className="font-medium truncate text-base">{props.trackName}</p>
@@ -2710,59 +2823,6 @@ export default function EditorModal({
               )}
             </div>
 
-            {/* actions */}
-            <div className="flex flex-col gap-2 pt-1">
-              {isAdmin && (
-                <label className="flex items-center gap-1.5 text-sm select-none cursor-pointer">
-                  <input data-testid="editor-overwrite-checkbox" type="checkbox" checked={publishAsOriginal} onChange={e => { setPublishAsOriginal(e.target.checked); setOverwrite(e.target.checked) }} className="accent-red-500" />
-                  <span className={publishAsOriginal ? 'text-red-400 font-medium' : 'text-gray-400'}>save as original</span>
-                </label>
-              )}
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handleSave}
-                  disabled={!wsReady || jobStatus === 'submitting' || jobStatus === 'polling' || jobStatus === 'done'}
-                  className={btnPrimary}
-                  title="Commits your edits to the library. You can always revert via restore original."
-                >
-                  {jobStatus === 'submitting' ? 'Starting…' : jobStatus === 'polling' ? 'Processing…' : jobStatus === 'done' ? 'Saved ✓' : 'Save to Library'}
-                </button>
-                {paramsChanged(params) && (
-                  <span data-testid="editor-quality-badge" className={`text-xs px-2 py-0.5 rounded-full border ${isLossless
-                    ? 'bg-green-50 dark:bg-green-950/30 text-green-600 dark:text-green-400 border-green-200 dark:border-green-900'
-                    : 'bg-amber-50 dark:bg-amber-950/30 text-amber-600 dark:text-amber-400 border-amber-200 dark:border-amber-900'
-                  }`}>
-                    {isLossless ? 'lossless' : 're-encode'}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={handleSaveDraft}
-                  disabled={draftSaveStatus === 'saving'}
-                  className={`text-xs transition-colors disabled:opacity-40 ${draftSaveStatus === 'saved' ? 'text-amber-400 hover:text-amber-300' : 'text-gray-400 hover:text-sky-500'}`}
-                >
-                  {draftSaveStatus === 'saving' ? 'Saving…' : draftSaveStatus === 'saved' ? 'Draft saved ✓' : 'Save Draft'}
-                </button>
-                {parentSongId && parentSongId !== rootSongId && (
-                  <button
-                    onClick={() => setRestoreConfirm('last')}
-                    className="text-xs text-gray-400 hover:text-gray-300 transition-colors"
-                  >
-                    Revert to Last Save
-                  </button>
-                )}
-                {activeRootSongId && activeRootSongId !== activeSongId && (
-                  <button
-                    onClick={() => setRestoreConfirm('original')}
-                    className="text-xs text-amber-400 hover:text-amber-300 transition-colors"
-                  >
-                    Restore Original
-                  </button>
-                )}
-              </div>
-            </div>
-
             </div>{/* end edit-controls wrapper */}
 
             {/* help panel */}
@@ -2825,17 +2885,88 @@ export default function EditorModal({
           </div>
 
         {/* properties tab */}
-        <div className={`p-4 flex flex-col gap-3 ${tab !== 'properties' ? 'hidden' : ''}`}>
-            {(
-              [
-                ['trackName', 'Track name'],
-                ['artistName', 'Artist'],
-                ['collectionName', 'Album'],
-                ['primaryGenreName', 'Genre'],
-              ] as [keyof Properties, string][]
-            ).map(([key, label]) => key === 'collectionName' ? (
-              <div key={key} className="flex flex-col gap-1">
-                <span className="text-xs text-gray-400">{label}</span>
+        <div className={`p-4 shrink-0 ${columnClass} ${tab !== 'properties' ? 'hidden' : ''}`}>
+          <div className="grid gap-4 min-[700px]:grid-cols-[220px_minmax(0,1fr)] min-[700px]:gap-7">
+
+            {/* artwork */}
+            <div data-testid="editor-artwork-column" className="flex gap-3 items-start min-[700px]:flex-col">
+              <div className="flex flex-col gap-1 shrink-0 w-[120px] min-[700px]:w-[220px]">
+                <span className={labelClass}>Artwork {dot('artwork')}</span>
+                {(() => {
+                  const none = (
+                    <div className="aspect-square w-full rounded-lg bg-gray-100 dark:bg-gray-900 flex items-center justify-center text-gray-400"><FaMusic size={28} /></div>
+                  )
+                  return shownArt
+                    ? <ArtImage data-testid="editor-artwork" src={shownArt} alt="artwork" width={220} height={220} className="aspect-square w-full rounded-lg object-cover" unoptimized fallback={none} />
+                    : none
+                })()}
+                <span data-testid="editor-artwork-caption" className={`text-xs ${newArt ? 'text-amber-500' : 'text-gray-400'}`}>
+                  {newArt ? 'New artwork, not saved' : savedArt ? 'Saved artwork' : 'No artwork'}
+                </span>
+              </div>
+              <div className="flex flex-col gap-2 flex-1 min-w-0 w-full pt-5 min-[700px]:pt-0">
+                <div className="flex flex-col items-start gap-2">
+                  <button
+                    type="button"
+                    data-testid="editor-find-btn"
+                    aria-expanded={findQuery !== null}
+                    onClick={() => setFindQuery(q => q === null ? `${props.collectionName || props.trackName || ''} ${props.artistName ?? ''}`.trim() : null)}
+                    className={`${buttonClass('primary')} flex items-center gap-1.5`}
+                  >
+                    <FaSearch size={10} />
+                    find art &amp; details
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => artworkInputRef.current?.click()}
+                    disabled={uploading || saving}
+                    className={`${buttonClass()} flex items-center gap-1.5`}
+                  >
+                    <FaUpload size={10} />
+                    {uploading ? 'uploading…' : 'upload'}
+                  </button>
+                </div>
+                {artwork && (
+                  <button type="button" onClick={() => setArtwork(null)} className="text-left text-xs text-gray-400 hover:text-red-400 transition-colors">
+                    Keep saved artwork
+                  </button>
+                )}
+                {uploadError && <span role="alert" className="text-red-400 text-xs">{uploadError}</span>}
+                <input
+                  ref={artworkInputRef}
+                  data-testid="editor-artwork-file"
+                  type="file"
+                  accept="image/jpeg,image/png,image/gif,image/webp"
+                  className="hidden"
+                  onChange={e => {
+                    const file = e.target.files?.[0]
+                    e.target.value = ''
+                    if (file) void handleUpload(file)
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* On a phone the search opens under the artwork, where it was asked
+                for; wider, it spans both columns under the fields. */}
+            {findQuery !== null && (
+              <div className="min-w-0 min-[700px]:col-span-2 min-[700px]:order-last">
+                <FindPanel songId={songId} initialQuery={findQuery} onUse={handleUseHit} onClose={() => setFindQuery(null)} disabled={saving} />
+              </div>
+            )}
+
+            {/* fields */}
+            <div className="flex flex-col gap-3 min-w-0">
+              <label className="flex flex-col gap-1">
+                <span className={labelClass}>Track name {dot('trackName')}</span>
+                <input type="text" value={String(props.trackName ?? '')} onChange={e => setProps(p => ({ ...p, trackName: e.target.value }))} className={inputClass('trackName')} />
+              </label>
+              <div className="flex flex-col gap-1">
+                <label htmlFor="editor-artist" className={labelClass}>Artist {dot('artistName')}</label>
+                <SuggestInput id="editor-artist" field="artistName" value={String(props.artistName ?? '')} onChange={v => setProps(p => ({ ...p, artistName: v }))} className={inputClass('artistName')} />
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className={labelClass}>Album {dot('album')}</span>
                 <AlbumPicker
                   name={String(props.collectionName ?? '')}
                   newAlbumArtist={String(props.collectionArtistName ?? '')}
@@ -2847,139 +2978,103 @@ export default function EditorModal({
                   }}
                 />
               </div>
-            ) : (
-              <label key={key} className="flex flex-col gap-1">
-                <span className="text-xs text-gray-400">{label}</span>
-                <input
-                  type="text"
-                  value={String(props[key] ?? '')}
-                  onChange={e => setProps(p => ({ ...p, [key]: e.target.value }))}
-                  className="rounded-lg bg-gray-100 dark:bg-gray-900 border border-transparent focus:border-sky-500 px-3 py-1.5 text-base md:text-sm outline-none transition-colors"
-                />
-              </label>
-            ))}
+              <div className="flex flex-col gap-1">
+                <label htmlFor="editor-genre" className={labelClass}>Genre {dot('genre')}</label>
+                <SuggestInput id="editor-genre" field="primaryGenreName" value={String(props.primaryGenreName ?? '')} onChange={v => setProps(p => ({ ...p, primaryGenreName: v }))} className={inputClass('genre')} />
+              </div>
 
-            {/* artwork */}
-            <label className="flex flex-col gap-1">
-              <span className="text-xs text-gray-400">Artwork</span>
-              {artworkPreviewSrc && (
-                <Image src={artworkPreviewSrc} alt="" width={64} height={64} className="rounded-lg mb-1 object-cover" onError={() => setArtworkPreviewError(true)} />
-              )}
-              {!(artworkLocked) && (
-              <div className="flex items-center gap-2">
+              <div className="grid grid-cols-2 gap-3 min-[700px]:grid-cols-[1.4fr_1fr_1fr]">
+                <label className="flex flex-col gap-1 min-w-0 col-span-2 min-[700px]:col-span-1">
+                  <span className={labelClass}>Release date {dot('releaseDate')}</span>
+                  <input type="text" value={props.releaseDate ?? ''} onChange={e => setProps(p => ({ ...p, releaseDate: e.target.value }))} className={inputClass('releaseDate')} />
+                </label>
+                {numberPair('track', 'Track', 'trackNumber', 'trackCount')}
+                {numberPair('disc', 'Disc', 'discNumber', 'discCount')}
+              </div>
+
+              {/* extra / iTunes fields */}
+              <div>
                 <button
                   type="button"
-                  onClick={() => artworkInputRef.current?.click()}
-                  disabled={artworkUploadStatus === 'uploading'}
-                  className="text-xs px-2 py-1 rounded bg-gray-100 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 hover:border-sky-500 text-gray-400 hover:text-sky-500 transition-colors disabled:opacity-40"
+                  onClick={() => setExtraPropsOpen(v => !v)}
+                  className="text-xs text-gray-400 hover:text-gray-300 flex items-center gap-1 transition-colors"
                 >
-                  {artworkUploadStatus === 'uploading' ? 'Uploading…' : artworkUploadStatus === 'done' ? 'Uploaded ✓' : 'Upload image'}
+                  <FaChevronDown size={8} className={`transition-transform ${extraPropsOpen ? 'rotate-180' : ''}`} />
+                  extra
                 </button>
-                {artworkUploadStatus === 'error' && <span className="text-red-400 text-xs">upload failed</span>}
-                <input
-                  ref={artworkInputRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={async e => {
-                    const file = e.target.files?.[0]
-                    e.target.value = ''
-                    if (!file || !songId) return
-                    setArtworkUploadStatus('uploading')
-                    try {
-                      await uploadSongArtwork(songId, file)
-                      // The API stamped the song with a new art version: read it, so this view and
-                      // every library list build the new URL.
-                      const fresh = await fetchSongById(songId)
-                      setReplacedArt({ version: fresh?.artwork_updated_at ?? null })
-                      window.dispatchEvent(new CustomEvent(EVENTS.artworkChanged, { detail: { songId, version: fresh?.artwork_updated_at ?? null } }))
-                      void queryClient.invalidateQueries({ queryKey: queryKeys.librarySongs })
-                      setArtworkUploadStatus('done')
-                      setProps(p => ({ ...p, artworkUrl100: `${API_V1}/songs/${songId}/artwork` }))
-                      setArtworkPreviewError(false)
-                    } catch {
-                      setArtworkUploadStatus('error')
-                    }
-                    setTimeout(() => setArtworkUploadStatus('idle'), 3000)
-                  }}
-                />
+                {extraPropsOpen && (
+                  <div className="flex flex-col gap-1 mt-3">
+                    <label className="flex flex-col gap-1">
+                      <span className="text-xs text-gray-400">Artwork URL</span>
+                      <input
+                        type="text"
+                        value={props.artworkUrl100 ?? ''}
+                        onChange={e => { setArtwork(null); setProps(p => ({ ...p, artworkUrl100: e.target.value })) }}
+                        className={inputClass()}
+                      />
+                    </label>
+                    {props.artworkUrl100 && props.artworkUrl100 !== initialProperties.artworkUrl100 && !isSavableArtUrl(props.artworkUrl100) && (
+                      <span className="text-xs text-amber-500">
+                        {isApiArtUrl(props.artworkUrl100)
+                          ? 'That is songbird’s own artwork address; it won’t be saved. Use Find to pick a song’s artwork.'
+                          : 'Not an https:// image address; it won’t be saved.'}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
-              )}
-            </label>
-
-            <div className="grid grid-cols-2 gap-3">
-              <label className="flex flex-col gap-1">
-                <span className="text-xs text-gray-400">Release date</span>
-                <input
-                  type="text"
-                  value={props.releaseDate ?? ''}
-                  onChange={e => setProps(p => ({ ...p, releaseDate: e.target.value }))}
-                  className="rounded-lg bg-gray-100 dark:bg-gray-900 border border-transparent focus:border-sky-500 px-3 py-1.5 text-base md:text-sm outline-none transition-colors"
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="text-xs text-gray-400">Track # / of</span>
-                <div className="flex gap-1">
-                  <input
-                    type="number"
-                    value={props.trackNumber ?? ''}
-                    onChange={e => setProps(p => ({ ...p, trackNumber: parseInt(e.target.value) || 0 }))}
-                    className="w-full rounded-lg bg-gray-100 dark:bg-gray-900 border border-transparent focus:border-sky-500 px-3 py-1.5 text-base md:text-sm outline-none transition-colors"
-                  />
-                  <input
-                    type="number"
-                    value={props.trackCount ?? ''}
-                    onChange={e => setProps(p => ({ ...p, trackCount: parseInt(e.target.value) || 0 }))}
-                    className="w-full rounded-lg bg-gray-100 dark:bg-gray-900 border border-transparent focus:border-sky-500 px-3 py-1.5 text-base md:text-sm outline-none transition-colors"
-                  />
-                </div>
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="text-xs text-gray-400">Disc # / of</span>
-                <div className="flex gap-1">
-                  <input
-                    type="number"
-                    value={props.discNumber ?? ''}
-                    onChange={e => setProps(p => ({ ...p, discNumber: parseInt(e.target.value) || 0 }))}
-                    className="w-full rounded-lg bg-gray-100 dark:bg-gray-900 border border-transparent focus:border-sky-500 px-3 py-1.5 text-base md:text-sm outline-none transition-colors"
-                  />
-                  <input
-                    type="number"
-                    value={props.discCount ?? ''}
-                    onChange={e => setProps(p => ({ ...p, discCount: parseInt(e.target.value) || 0 }))}
-                    className="w-full rounded-lg bg-gray-100 dark:bg-gray-900 border border-transparent focus:border-sky-500 px-3 py-1.5 text-base md:text-sm outline-none transition-colors"
-                  />
-                </div>
-              </label>
             </div>
-
-            {/* extra / iTunes fields */}
-            <div>
-              <button
-                type="button"
-                onClick={() => setExtraPropsOpen(v => !v)}
-                className="text-xs text-gray-400 hover:text-gray-300 flex items-center gap-1 transition-colors"
-              >
-                <FaChevronDown size={8} className={`transition-transform ${extraPropsOpen ? 'rotate-180' : ''}`} />
-                extra
-              </button>
-              {extraPropsOpen && (
-                <div className="flex flex-col gap-3 mt-3">
-                  <label className="flex flex-col gap-1">
-                    <span className="text-xs text-gray-400">Artwork URL</span>
-                    <input
-                      type="text"
-                      value={props.artworkUrl100 ?? ''}
-                      onChange={e => { setProps(p => ({ ...p, artworkUrl100: e.target.value })); setArtworkPreviewError(false) }}
-                      className="rounded-lg bg-gray-100 dark:bg-gray-900 border border-transparent focus:border-sky-500 px-3 py-1.5 text-base md:text-sm outline-none transition-colors"
-                    />
-                  </label>
-                </div>
-              )}
-            </div>
-
-            <p className="text-xs text-gray-400 dark:text-gray-500 pt-2">Edits autosave to the draft — commit them via Save to Library on the audio tab.</p>
           </div>
+        </div>
+
+        {/* save controls, under both tabs */}
+        <div data-testid="editor-save-block" className={`px-4 pb-4 shrink-0 ${columnClass}`}>
+          <div className="flex flex-col gap-2 pt-3 border-t border-gray-100 dark:border-gray-800">
+            {isAdmin && (
+              <label className="flex items-center gap-1.5 text-sm select-none cursor-pointer self-start">
+                <input data-testid="editor-overwrite-checkbox" type="checkbox" checked={publishAsOriginal} onChange={e => { setPublishAsOriginal(e.target.checked); setOverwrite(e.target.checked) }} className="accent-red-500" />
+                <span className={publishAsOriginal ? 'text-red-400 font-medium' : 'text-gray-400'}>save as original</span>
+              </label>
+            )}
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleSave}
+                disabled={!wsReady || uploading || saving}
+                className={btnPrimary}
+                title="Commits your edits to the library. You can always revert via restore original."
+              >
+                {jobStatus === 'submitting' ? 'Starting…' : jobStatus === 'polling' ? 'Processing…' : jobStatus === 'done' ? 'Saved ✓' : 'Save to Library'}
+              </button>
+              {paramsChanged(params) && (
+                <span data-testid="editor-quality-badge" className={`text-xs px-2 py-0.5 rounded-full border ${isLossless
+                  ? 'bg-green-50 dark:bg-green-950/30 text-green-600 dark:text-green-400 border-green-200 dark:border-green-900'
+                  : 'bg-amber-50 dark:bg-amber-950/30 text-amber-600 dark:text-amber-400 border-amber-200 dark:border-amber-900'
+                }`}>
+                  {isLossless ? 'lossless' : 're-encode'}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-3 flex-wrap">
+              <button
+                onClick={handleSaveDraft}
+                disabled={draftSaveStatus === 'saving' || saving}
+                className={`text-xs transition-colors disabled:opacity-40 ${draftSaveStatus === 'saved' ? 'text-amber-400 hover:text-amber-300' : 'text-gray-400 hover:text-sky-500'}`}
+              >
+                {draftSaveStatus === 'saving' ? 'Saving…' : draftSaveStatus === 'saved' ? 'Draft saved ✓' : 'Save Draft'}
+              </button>
+              {parentSongId && parentSongId !== rootSongId && (
+                <button onClick={() => setRestoreConfirm('last')} disabled={saving} className="text-xs text-gray-400 hover:text-gray-300 transition-colors disabled:opacity-40">
+                  Revert to Last Save
+                </button>
+              )}
+              {activeRootSongId && activeRootSongId !== activeSongId && (
+                <button onClick={() => setRestoreConfirm('original')} disabled={saving} className="text-xs text-amber-400 hover:text-amber-300 transition-colors disabled:opacity-40">
+                  Restore Original
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
 
       {/* unified region context menu — trim = add/paste/select-all; cut/fade = copy/cut/paste/remove */}
       {regionContextMenu && (

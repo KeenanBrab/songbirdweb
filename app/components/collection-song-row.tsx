@@ -62,7 +62,7 @@ export default function CollectionSongRow({
     if (!song.properties) return null
     return (
         <Song
-            song={{ songId: song.uuid, properties: song.properties, artworkCached: song.artwork_cached, artworkUpdatedAt: song.artwork_updated_at ?? undefined, parentSongId: song.parent_song_id ?? undefined, rootSongId: song.root_song_id ?? undefined }}
+            song={{ songId: song.uuid, properties: song.properties, artworkCached: song.artwork_cached, artworkUpdatedAt: song.artwork_updated_at ?? undefined, parentSongId: song.parent_song_id ?? undefined, rootSongId: song.root_song_id ?? undefined, owner_id: song.owner_id }}
             selected={isCurrent}
             onClick={onClick}
             inLibrary={inLibrary}

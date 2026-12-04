@@ -1,5 +1,6 @@
 import { Page, Locator, expect } from '@playwright/test'
 import { routes } from '../routes'
+import { editableCardId } from '../helpers'
 
 export class EditorPage {
     readonly page: Page
@@ -78,32 +79,18 @@ export class EditorPage {
         return this.modal.getByRole('slider', { name: 'fade after cut' }).first()
     }
 
+    /** Opens the editor from the card of a library song this user may edit: a public one, or their own. */
     async openFromLibrary() {
         await this.page.goto(routes.library)
         await expect(this.page.getByTestId('song-card').first()).toBeVisible({ timeout: 10000 })
 
-        const allCards = this.page.getByTestId('song-card')
-        let validCard: Locator | null = null
-        const count = await allCards.count()
-        for (let i = 0; i < count; i++) {
-            const card = allCards.nth(i)
-            const text = await card.textContent()
-            if (text && text.trim().length > 0) {
-                validCard = card
-                break
-            }
-        }
+        const id = await editableCardId(this.page)
 
-        if (!validCard) throw new Error('No song cards with track names found in library')
-
-        await validCard.hover()
-        let kebabBtn = validCard.getByTestId('song-kebab')
-        const kebabCount = await kebabBtn.count()
-        if (kebabCount === 0) {
-            kebabBtn = validCard.locator('button[title="more"]')
-        }
-        await kebabBtn.click()
-
+        const card = this.page.locator(`[data-testid="song-card"][data-song-id="${id}"]`).filter({ visible: true }).first()
+        await card.hover()
+        let kebab = card.getByTestId('song-kebab')
+        if (await kebab.count() === 0) kebab = card.locator('button[title="more"]')
+        await kebab.click()
         await this.page.getByRole('button', { name: 'Edit', exact: true }).click()
         await expect(this.modal).toBeVisible()
         return this.modal

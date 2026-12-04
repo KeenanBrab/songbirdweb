@@ -57,7 +57,7 @@ and starts a prod server automatically; just run `npx playwright test --project=
 | `search.spec.ts`       | Library search and queue-panel search                            |
 | `queue.spec.ts`        | Queue panel, skip-next, manual-next; the order queue changes reach the server in, a write that times out, a dead zone that ends on its own |
 | `playlist.spec.ts`     | Create / add / rename / delete                                    |
-| `editor.spec.ts`       | Modal open, properties, cuts/fades, draft save                    |
+| `editor.spec.ts`       | Modal open, properties, cuts/fades, draft save, artwork upload, search and fill, suggestions; specs that wait for an encoding job skip on CI |
 | `import.spec.ts`       | Drop file, dove banner, status counts, history                    |
 | `download.spec.ts`     | Song / album / URL modes                                         |
 | `explore.spec.ts`      | Window/sort/view filters, search                                 |
@@ -83,7 +83,7 @@ and starts a prod server automatically; just run `npx playwright test --project=
 | File                  | Coverage                                                            |
 |-----------------------|---------------------------------------------------------------------|
 | `collection-menus.spec.ts` | Album card long-press menu and pop-up header menu                 |
-| `responsive.spec.ts`  | Long-press → select mode, sticky header off, compact card layout, mobile player tap targets, queue→source link closes panel |
+| `responsive.spec.ts`  | Long-press → select mode, sticky header off, compact card layout, mobile player tap targets, queue→source link closes panel, editor properties and search panel fit the screen |
 
 ## Environment
 
@@ -132,6 +132,9 @@ UI for setup.
 | `login(page)`                         | Sets httpOnly cookies in the browser; lands on `/download`|
 | `apiLogin()`                          | Authenticated `APIRequestContext` for state setup         |
 | `publicAlbumSong(api)`                | A public library song on an album                          |
+| `pickPublicSong(songs, where?)`       | The first public song in a library answer                  |
+| `editableCardId(page)`                | The first shown song card this user may edit               |
+| `captureSavedSongId(page)`            | The id in the redirect a finished save makes; call before saving |
 | `isAudioPlaying(page)`                | Whether any audio element is playing                       |
 | `uniq(prefix)`                        | `<prefix>-<timestamp>-<rand>` for collision-free test data |
 | `purgePlaylistsByPrefix(api, prefix)` | Delete any playlist whose name starts with `prefix`       |

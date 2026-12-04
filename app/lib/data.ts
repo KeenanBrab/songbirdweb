@@ -475,6 +475,7 @@ async function fetchData<T>(args: {
 }
 
 export interface CurrentUser {
+  id?: string;
   username: string;
   role: string;
 }
@@ -871,7 +872,9 @@ export async function fetchAlbumFromItunes(
   });
 }
 
-interface IndexedProperties {
+export interface IndexedProperties {
+  /** The album the song is on, if it has one. */
+  album_id?: string | null;
   uuid: string;
   properties: Properties;
   file_path: string;
@@ -893,6 +896,22 @@ export async function fetchPropertiesFromIndex(
   });
   if (result === undefined) return undefined;
   return result.map(song => ({ songId: song.uuid, properties: song.properties, owner_id: song.owner_id, source: song.source, artworkCached: song.artwork_cached, artworkUpdatedAt: song.artwork_updated_at }));
+}
+
+/** A page of the songs you can see that match, as the editor's artwork and details search lists them. */
+export async function searchSongbird(query: string, limit: number, offset = 0): Promise<IndexedProperties[]> {
+  const params = new URLSearchParams({ query, limit: String(limit) });
+  if (offset) params.set('offset', String(offset));
+  return await fetchData<IndexedProperties[]>({ url: `${TAGGING_URL}?${params}`, method: "GET" }) ?? [];
+}
+
+export type SuggestField = 'artistName' | 'primaryGenreName';
+export interface Suggestion { value: string; count: number }
+
+/** Values of a field already used by songs you can see, most used first. */
+export async function fetchSuggestions(field: SuggestField, query: string, signal?: AbortSignal): Promise<Suggestion[]> {
+  const params = new URLSearchParams({ field, query });
+  return await fetchData<Suggestion[]>({ url: `${API_V1}/properties/suggestions?${params}`, method: "GET", signal }) ?? [];
 }
 
 interface TaggingResponse {
@@ -1304,10 +1323,30 @@ export interface EditParams {
   properties_overrides?: Properties | null
   /** The editor's album pick; the server writes the three album tags from it. */
   album?: AlbumChoice | null
+  /** New art for the saved song; absent keeps the art it has. */
+  artwork?: ArtworkChoice | null
+}
+
+/** An https image address, a songbird song whose art to copy, or an upload waiting in staging. */
+export interface ArtworkChoice {
+  source: 'url' | 'song' | 'staged'
+  value: string
+}
+
+/** Where an upload waiting in staging is shown from; only its owner may. */
+export function stagedArtworkUrl(id: string): string {
+  return `${API_V1_PATH}/edit/staged-artwork/${id}`
+}
+
+/** Uploads an image to staging. No song changes until a save uses it. */
+export async function stageArtwork(file: File): Promise<{ id: string } | undefined> {
+  const formData = new FormData()
+  formData.append('file', file)
+  return fetchData<{ id: string }>({ url: `${API_V1}/edit/staged-artwork`, method: 'POST', rawBody: formData })
 }
 
 /** An existing album by id, or a new album by name (artist '' = the track artist). */
-export type AlbumChoice = { id: string } | { name: string; artist: string }
+export type AlbumChoice = { id: string } | { name: string; artist: string; provider_id?: string }
 
 /** A search result or an opened album, with what "in library X of Y" needs. */
 export interface AlbumResult extends AlbumSummary {
@@ -1424,6 +1463,8 @@ export interface EditJobResponse {
   result_song_id: string | null
   error: string | null
   lossless: boolean | null
+  /** The save went through, but the new art could not be stored. */
+  artwork_failed?: boolean
 }
 
 export async function createEditJob(
@@ -1600,12 +1641,6 @@ export async function publishSongs(songIds: string[]): Promise<number> {
   const result = await fetchData<{ published: number }>({ url: `${API_V1}/library/publish`, method: 'POST', body: { song_ids: songIds } })
   if (!result) throw new FetchError('failed to publish songs')
   return result.published
-}
-
-export async function uploadSongArtwork(songId: string, file: File): Promise<void> {
-  const formData = new FormData()
-  formData.append('file', file)
-  await fetchData({ url: `${API_V1}/songs/${songId}/artwork`, method: 'POST', rawBody: formData, responseType: ResponseTypes.none })
 }
 
 export type AudioFormat = 'mp3' | 'm4a'

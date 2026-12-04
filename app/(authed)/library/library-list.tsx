@@ -1030,7 +1030,7 @@ export default function LibraryList() {
                             {group.map(song => song.properties && (
                                 <div key={song.uuid} data-song-id={song.uuid}>
                                 <Song
-                                    song={{ songId: song.uuid, properties: song.properties, artworkCached: song.artwork_cached, artworkUpdatedAt: song.artwork_updated_at, parentSongId: song.parent_song_id, rootSongId: song.root_song_id }}
+                                    song={{ songId: song.uuid, properties: song.properties, artworkCached: song.artwork_cached, artworkUpdatedAt: song.artwork_updated_at, parentSongId: song.parent_song_id, rootSongId: song.root_song_id, owner_id: song.owner_id }}
                                     selected={currentId === song.uuid}
                                     onClick={() => rowHandlers.current.playGenreRow(song.uuid, genre)}
                                     inLibrary={true}
@@ -1073,7 +1073,7 @@ export default function LibraryList() {
                             {group.map(song => song.properties && (
                                 <div key={song.uuid} data-song-id={song.uuid}>
                                 <Song
-                                    song={{ songId: song.uuid, properties: song.properties, artworkCached: song.artwork_cached, artworkUpdatedAt: song.artwork_updated_at, parentSongId: song.parent_song_id, rootSongId: song.root_song_id }}
+                                    song={{ songId: song.uuid, properties: song.properties, artworkCached: song.artwork_cached, artworkUpdatedAt: song.artwork_updated_at, parentSongId: song.parent_song_id, rootSongId: song.root_song_id, owner_id: song.owner_id }}
                                     selected={currentId === song.uuid}
                                     onClick={(e?: React.MouseEvent) => rowHandlers.current.playRow(song.uuid, e)}
                                     inLibrary={true}

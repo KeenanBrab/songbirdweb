@@ -1,6 +1,7 @@
 import { test, expect } from '../e2e/fixtures/test'
 import { login, apiLogin, pickFirstLibrarySong, API_V1 } from '../e2e/helpers'
 import { DownloadPage, LibraryPage, PlayerBar } from '../e2e/pages'
+import { editSongRoute } from '../e2e/routes'
 
 const LIBRARY = '/library'
 
@@ -43,6 +44,60 @@ test.describe('mobile responsive behaviors', () => {
     expect(menu.x).toBeGreaterThanOrEqual(0)
     expect(menu.x + menu.width).toBeLessThanOrEqual(vw)
     await expect(page.getByTestId('filter-saved')).toBeVisible()
+  })
+
+  test('editor properties: artwork beside its buttons, fields below, nothing overlapping', async ({ page }) => {
+    const api = await apiLogin()
+    const song = await pickFirstLibrarySong(api)
+    test.skip(!song, 'no library song to edit')
+    await page.goto(editSongRoute(song!.uuid))
+    const modal = page.getByTestId('editor-modal')
+    await modal.getByRole('button', { name: 'properties' }).click()
+    const column = modal.getByTestId('editor-artwork-column')
+    const box = async (l: ReturnType<typeof modal.locator>) => (await l.boundingBox())!
+    const art = await box(column.getByTestId('editor-artwork-caption').locator('..'))
+    const upload = await box(column.getByRole('button', { name: 'upload' }))
+    expect(art.width).toBeCloseTo(120, 0)
+    expect(upload.x).toBeGreaterThanOrEqual(art.x + art.width)
+    const col = await box(column)
+    const track = await box(modal.getByLabel('Track name'))
+    expect(track.y).toBeGreaterThanOrEqual(col.y + col.height)
+    const date = await box(modal.getByLabel('Release date'))
+    const number = await box(modal.getByLabel('Track number'))
+    expect(number.y).toBeGreaterThanOrEqual(date.y + date.height)
+    const disc = await box(modal.getByLabel('Disc count'))
+    expect(disc.x + disc.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+    const save = await box(modal.getByTestId('editor-save-block'))
+    expect(save.y).toBeGreaterThanOrEqual(disc.y + disc.height)
+    await api.dispose()
+  })
+
+  test('editor search: the open panel fits the screen and its rows keep their buttons apart', async ({ page }) => {
+    const api = await apiLogin()
+    const song = await pickFirstLibrarySong(api)
+    await api.dispose()
+    test.skip(!song, 'no library song to edit')
+    await page.route('**/properties/itunes?*', route => route.fulfill({ json: [{
+      trackName: 'A track with a name far too long to fit beside the buttons on a phone', artistName: 'An artist', collectionName: 'An album', artworkUrl100: '', releaseDate: '1999',
+    }] }))
+    await page.goto(editSongRoute(song!.uuid))
+    const modal = page.getByTestId('editor-modal')
+    await modal.getByRole('button', { name: 'properties' }).click()
+    await modal.getByTestId('editor-find-btn').click()
+    const panel = modal.getByTestId('find-panel')
+    await panel.getByTestId('find-search-itunes').click()
+    const row = panel.getByTestId('find-group-itunes').getByTestId('find-row').first()
+    await expect(row).toBeVisible()
+    const vw = page.viewportSize()!.width
+    const box = async (l: ReturnType<typeof modal.locator>) => (await l.boundingBox())!
+    for (const part of [panel, panel.getByRole('button', { name: 'Close search' }), row.getByRole('button', { name: 'Use all' })]) {
+      const b = await box(part)
+      expect(b.x).toBeGreaterThanOrEqual(0)
+      expect(b.x + b.width).toBeLessThanOrEqual(vw)
+    }
+    const artwork = await box(row.getByRole('button', { name: 'Use artwork' }))
+    const all = await box(row.getByRole('button', { name: 'Use all' }))
+    expect(all.x).toBeGreaterThanOrEqual(artwork.x + artwork.width)
   })
 
   test('edits list opens on screen from the right-hand icon', async ({ page }) => {

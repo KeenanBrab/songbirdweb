@@ -6,15 +6,18 @@ const ADMIN_KEY = 'songbird:isAdmin'
 interface UserCtx {
   isAdmin: boolean
   username: string
+  /** '' until the user is known. */
+  userId: string
   userLoaded: boolean
 }
 
-const UserContext = createContext<UserCtx>({ isAdmin: false, username: '', userLoaded: false })
+const UserContext = createContext<UserCtx>({ isAdmin: false, username: '', userId: '', userLoaded: false })
 
-export function UserProvider({ children, isAdmin, username, userLoaded }: {
+export function UserProvider({ children, isAdmin, username, userId = '', userLoaded }: {
   children: React.ReactNode
   isAdmin: boolean
   username: string
+  userId?: string
   userLoaded: boolean
 }) {
   const [cachedAdmin, setCachedAdmin] = useState(isAdmin)
@@ -32,7 +35,7 @@ export function UserProvider({ children, isAdmin, username, userLoaded }: {
   }, [userLoaded, isAdmin])
 
   const shownAdmin = userLoaded ? isAdmin : cachedAdmin
-  const value = useMemo(() => ({ isAdmin: shownAdmin, username, userLoaded }), [shownAdmin, username, userLoaded])
+  const value = useMemo(() => ({ isAdmin: shownAdmin, username, userId, userLoaded }), [shownAdmin, username, userId, userLoaded])
 
   return (
     <UserContext.Provider value={value}>

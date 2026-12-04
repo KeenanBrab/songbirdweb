@@ -2,8 +2,13 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
 import { FaCopy, FaCheck } from 'react-icons/fa'
 
+interface ToastAction {
+    label: string
+    run: () => void
+}
+
 interface ToastContextValue {
-    showToast: (msg: string, error?: boolean, detail?: string) => void
+    showToast: (msg: string, error?: boolean, detail?: string, action?: ToastAction) => void
 }
 
 const ToastContext = createContext<ToastContextValue>({ showToast: () => {} })
@@ -29,16 +34,16 @@ function copyText(text: string): Promise<void> {
 }
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
-    const [toast, setToast] = useState<{ msg: string; error?: boolean; detail?: string } | null>(null)
+    const [toast, setToast] = useState<{ msg: string; error?: boolean; detail?: string; action?: ToastAction } | null>(null)
     const [copied, setCopied] = useState(false)
     const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-    const showToast = useCallback((msg: string, error?: boolean, detail?: string) => {
+    const showToast = useCallback((msg: string, error?: boolean, detail?: string, action?: ToastAction) => {
         if (timerRef.current) clearTimeout(timerRef.current)
         setCopied(false)
-        setToast({ msg, error, detail })
+        setToast({ msg, error, detail, action })
         if (error) console.error(detail ?? msg)
-        timerRef.current = setTimeout(() => setToast(null), error ? 6000 : 2500)
+        timerRef.current = setTimeout(() => setToast(null), action ? 8000 : error ? 6000 : 2500)
     }, [])
 
     const dismiss = useCallback(() => {
@@ -63,6 +68,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             {toast && (
                 <div onClick={dismiss} data-testid={toast.error ? 'toast-error' : 'toast'} className={`fixed bottom-48 left-1/2 -translate-x-1/2 z-[80] px-4 py-2 rounded-full text-xs font-medium shadow-lg cursor-pointer max-w-[90vw] flex items-center gap-2 ${toast.error ? 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200' : 'bg-gray-100 text-gray-900 dark:bg-gray-900 dark:text-white'}`}>
                     <span className="truncate">{toast.msg}</span>
+                    {toast.action && (
+                        <button onClick={toast.action.run} className="shrink-0 p-2 -m-1 font-semibold text-sky-500 hover:text-sky-400 touch-manipulation">
+                            {toast.action.label}
+                        </button>
+                    )}
                     {toast.error && (
                         <button onClick={handleCopy} className="shrink-0 p-2 -m-1 hover:opacity-70 transition-opacity touch-manipulation" title="copy error">
                             {copied ? <FaCheck size={10} /> : <FaCopy size={10} />}
