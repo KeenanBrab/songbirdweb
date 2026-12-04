@@ -2910,7 +2910,7 @@ export default function EditorModal({
                     type="button"
                     data-testid="editor-find-btn"
                     aria-expanded={findQuery !== null}
-                    onClick={() => setFindQuery(q => q === null ? `${props.trackName ?? ''} ${props.artistName ?? ''}`.trim() : null)}
+                    onClick={() => setFindQuery(q => q === null ? `${props.collectionName || props.trackName || ''} ${props.artistName ?? ''}`.trim() : null)}
                     className={`${buttonClass('primary')} flex items-center gap-1.5`}
                   >
                     <FaSearch size={10} />

@@ -789,9 +789,11 @@ test.describe('editor modal — destructive flows', () => {
         await editor.propertiesTab.click()
         const trackName = editor.modal.getByLabel('Track name')
         const before = await trackName.inputValue()
+        const artist = await editor.modal.getByLabel('Artist', { exact: true }).inputValue()
         await editor.modal.getByTestId('editor-find-btn').click()
         const panel = editor.modal.getByTestId('find-panel')
-        await expect(panel.getByLabel('Search artwork and details')).toHaveValue(new RegExp(before.slice(0, 5)))
+        // Prefilled with the album (or track) and the artist.
+        await expect.poll(() => panel.getByLabel('Search artwork and details').inputValue()).toContain(artist.trim())
         // iTunes is searched only when asked.
         await expect(panel.getByTestId('find-group-itunes')).toHaveCount(0)
         await panel.getByTestId('find-search-itunes').click()

@@ -14,7 +14,7 @@ const ITUNES_PAGE = 10
 const ITUNES_ART = /^https:\/\/([a-z0-9-]+\.)*mzstatic\.com\//i
 
 interface Props {
-    /** The song being edited, left out of the songbird results. */
+    /** The song being edited, shown in the songbird results but not usable. */
     songId: string
     initialQuery: string
     onUse: (hit: FindHit, what: 'artwork' | 'all') => void
@@ -36,11 +36,10 @@ export default function FindPanel({ songId, initialQuery, onUse, onClose, disabl
 
     // Each page asks for one more than it shows, which says whether there is another.
     const songbird = useInfiniteQuery({
-        queryKey: ['find', 'songbird', typed, songId],
+        queryKey: ['find', 'songbird', typed],
         queryFn: async ({ pageParam }) => {
             const found = await searchSongbird(typed, SONGBIRD_PAGE + 1, pageParam)
             const hits = found.slice(0, SONGBIRD_PAGE)
-                .filter(s => s.uuid !== songId)
                 .map((s): FindHit => ({ source: 'songbird', songId: s.uuid, albumId: s.album_id ?? null, artworkCached: s.artwork_cached, artworkVersion: s.artwork_updated_at, properties: s.properties }))
             return { hits, next: found.length > SONGBIRD_PAGE ? pageParam + SONGBIRD_PAGE : undefined }
         },
@@ -79,12 +78,14 @@ export default function FindPanel({ songId, initialQuery, onUse, onClose, disabl
         </button>
     )
     const rows = (hits: FindHit[] | undefined, stale: boolean) =>
-        hits?.map((hit, i) => <Row key={hit.source === 'songbird' ? hit.songId : i} hit={hit} onUse={onUse} disabled={disabled || stale} />)
+        hits?.map((hit, i) => <Row key={hit.source === 'songbird' ? hit.songId : i} hit={hit} onUse={onUse} disabled={disabled || stale}
+            self={hit.source === 'songbird' && hit.songId === songId} />)
 
     return (
         <div data-testid="find-panel" className="rounded-xl border border-gray-200 dark:border-gray-800 p-3 flex flex-col gap-2">
             <form onSubmit={searchItunes} className="flex gap-2 items-center">
-                <input autoFocus aria-label="Search artwork and details" value={text} onChange={e => setText(e.target.value)}
+                {/* Starts selected: typing replaces the guess. */}
+                <input autoFocus onFocus={e => { if (e.target.value === initialQuery) e.target.select() }} aria-label="Search artwork and details" value={text} onChange={e => setText(e.target.value)}
                     className="flex-1 min-w-0 rounded-lg bg-gray-100 dark:bg-gray-900 border border-transparent focus:border-sky-500 px-3 py-1.5 text-base md:text-sm outline-none" />
                 <button type="button" onClick={onClose} aria-label="Close search" className="p-2 text-gray-400 hover:text-gray-200 touch-manipulation"><FaTimes size={12} /></button>
             </form>
@@ -120,7 +121,7 @@ export default function FindPanel({ songId, initialQuery, onUse, onClose, disabl
     )
 }
 
-function Row({ hit, onUse, disabled }: { hit: FindHit; onUse: Props['onUse']; disabled?: boolean }) {
+function Row({ hit, onUse, disabled, self }: { hit: FindHit; onUse: Props['onUse']; disabled?: boolean; self?: boolean }) {
     const p = hit.properties
     const url = isSavableArtUrl(p.artworkUrl100 ?? '') ? p.artworkUrl100 : undefined
     // songbird's own art needs the viewer's cookies. Any other address goes through
@@ -138,11 +139,11 @@ function Row({ hit, onUse, disabled }: { hit: FindHit; onUse: Props['onUse']; di
                 <div className="text-xs text-gray-400 truncate">
                     {[p.artistName, p.collectionName, p.releaseDate?.slice(0, 4)].filter(Boolean).join(' · ')}
                 </div>
-                {hit.source === 'songbird' && <span className="inline-block rounded-full border border-sky-500/40 text-sky-500 px-1.5 text-[10px]">songbird</span>}
+                {hit.source === 'songbird' && <span className="inline-block rounded-full border border-sky-500/40 text-sky-500 px-1.5 text-[10px]">{self ? 'this song' : 'songbird'}</span>}
             </div>
             <div className="flex gap-1.5 ml-auto">
-                <button type="button" onClick={() => onUse(hit, 'artwork')} disabled={disabled || !hitArtwork(hit)} className={button}>Use artwork</button>
-                <button type="button" onClick={() => onUse(hit, 'all')} disabled={disabled} className={button}>Use all</button>
+                <button type="button" onClick={() => onUse(hit, 'artwork')} disabled={disabled || self || !hitArtwork(hit)} className={button}>Use artwork</button>
+                <button type="button" onClick={() => onUse(hit, 'all')} disabled={disabled || self} className={button}>Use all</button>
             </div>
         </div>
     )
