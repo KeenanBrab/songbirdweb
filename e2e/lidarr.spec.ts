@@ -187,6 +187,19 @@ test.describe('lidarr album requests', () => {
         await expect(card.getByTestId('lidarr-release')).toHaveText('Thriller.1982.FLAC · Knaben · 700 MB')
     })
 
+    test('a partial album Lidarr would upgrade says why it is not searched', async ({ page }) => {
+        fake.requests = [request('b1', {
+            status: 'imported', album_id: 'alb-2', tracks_total: 12, tracks_imported: 3,
+            detail: { partial: { have: 3, of: 12 }, search_blocked: 'searching could make Lidarr replace the tracks it has' },
+        })]
+        await openRequestMode(page)
+        const card = page.getByTestId('lidarr-request-card')
+        await card.getByRole('button').first().click()
+        await expect(card.getByTestId('lidarr-search-blocked')).toContainText('replace the tracks it has')
+        await expect(card.getByTestId('lidarr-retry')).toHaveCount(0)
+        await expect(card.getByTestId('lidarr-open-album')).toBeVisible()
+    })
+
     test('a stalled download explains why', async ({ page }) => {
         fake.requests = [request('s1', {
             status: 'downloading',

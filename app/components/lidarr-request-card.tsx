@@ -108,7 +108,7 @@ function RequestDetail({ request }: { request: LidarrRequest }) {
 
     const retryWait = cooldownMinutes(shown.last_search_at)
     const checkWait = cooldownMinutes(shown.last_check_at)
-    const canRetry = shown.status !== 'imported' || !!d.partial
+    const canRetry = (shown.status !== 'imported' || !!d.partial) && !d.search_blocked
     const canCheck = shown.status === 'searching' || shown.status === 'failed'
     // Anyone who sees an imported album can open it: imports are shared.
     const openAlbum = !!shown.album_id && shown.status === 'imported'
@@ -141,6 +141,9 @@ function RequestDetail({ request }: { request: LidarrRequest }) {
                         <Link href={`${routes.downloadAlbum}?mode=album&album=${shown.album_id}`} className={buttonClass('primary')} data-testid="lidarr-open-album">open album</Link>
                     )}
                 </div>
+            )}
+            {d.partial && d.search_blocked && (
+                <p className="text-xs text-amber-600 dark:text-amber-400" data-testid="lidarr-search-blocked">{d.search_blocked}</p>
             )}
             {message && <p className="text-sm text-red-500" data-testid="lidarr-action-error">{message}</p>}
             {shown.events && <Timeline events={shown.events} />}

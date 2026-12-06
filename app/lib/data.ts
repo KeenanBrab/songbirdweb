@@ -1691,6 +1691,8 @@ export interface LidarrDetail {
   releases_found?: number;
   rejections?: { reason: string; count: number }[];
   partial?: { have: number; of: number } | null;
+  /** Why the rest of a partial album isn't searched (it could replace Lidarr's files). */
+  search_blocked?: string | null;
 }
 
 export interface LidarrEvent { at: string | null; kind: string; message: string; data: Record<string, unknown> }
