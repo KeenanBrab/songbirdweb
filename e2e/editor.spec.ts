@@ -156,6 +156,59 @@ test.describe('editor modal', () => {
         expect(anyPlaying).toBe(false)
     })
 
+    // A preview with edits plays through Web Audio, which no <audio> element shows:
+    // count the buffer sources started and not stopped on a context still running.
+    async function trackWebAudio(page: Page) {
+        await page.addInitScript(() => {
+            const live: AudioBufferSourceNode[] = []
+            const proto = AudioBufferSourceNode.prototype
+            const start = proto.start
+            const stop = proto.stop
+            proto.start = function (this: AudioBufferSourceNode, ...args: Parameters<typeof start>) {
+                live.push(this)
+                return start.apply(this, args)
+            }
+            proto.stop = function (this: AudioBufferSourceNode, ...args: Parameters<typeof stop>) {
+                const i = live.indexOf(this)
+                if (i >= 0) live.splice(i, 1)
+                return stop.apply(this, args)
+            }
+            ;(window as unknown as { __webAudioPlaying: () => number }).__webAudioPlaying =
+                () => live.filter(s => s.context.state === 'running').length
+        })
+    }
+    const webAudioPlaying = (page: Page) =>
+        page.evaluate(() => (window as unknown as { __webAudioPlaying: () => number }).__webAudioPlaying())
+
+    async function startEditedPreview(page: Page, editor: EditorPage) {
+        await editor.openFromLibrary()
+        await editor.waitForWaveform()
+        await editor.scrubFill('volume', '+3.0 dB')
+        await editor.previewBtn.click()
+        await expect(editor.versionBadge).toHaveText('preview', { timeout: 5000 })
+        await expect.poll(() => webAudioPlaying(page)).toBe(1)
+    }
+
+    test('leaving the editor by going back stops an edited preview', async ({ page }) => {
+        await trackWebAudio(page)
+        const editor = new EditorPage(page)
+        await startEditedPreview(page, editor)
+        await page.goBack()
+        await expect(editor.modal).not.toBeVisible()
+        await expect.poll(() => webAudioPlaying(page)).toBe(0)
+    })
+
+    test('saving stops an edited preview', async ({ page }) => {
+        await trackWebAudio(page)
+        // The save itself is not under test: it fails at once, and the editor stays.
+        await page.route(/\/v1\/edit\/songs\/[^/]+$/, route =>
+            route.request().method() === 'POST' ? route.abort() : route.fallback())
+        const editor = new EditorPage(page)
+        await startEditedPreview(page, editor)
+        await editor.saveToLibraryBtn.click()
+        await expect.poll(() => webAudioPlaying(page)).toBe(0)
+    })
+
     test('draft auto-save fires (no console errors during interaction)', async ({ page }) => {
         const errors: string[] = []
         page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()) })
@@ -253,6 +306,26 @@ test.describe('editor modal', () => {
         const secondPromise = page.waitForResponse(draftFilter, { timeout: 10000 })
         await trackInput.fill(`${originalValue}-e2e-round2`)
         await secondPromise
+    })
+
+    test('properties tab: a field the draft leaves empty is marked as needed to publish', async ({ page }) => {
+        const editor = new EditorPage(page)
+        await editor.openFromLibrary()
+        await editor.propertiesTab.click()
+        const genre = editor.modal.getByLabel('Genre')
+        await expect(genre).toBeVisible({ timeout: 5000 })
+        const original = await genre.inputValue()
+        test.skip(!original, 'the first library song has no genre to clear')
+        const missingGenre = editor.modal.getByTestId('missing-genre')
+        await expect(missingGenre).toHaveCount(0)
+
+        await genre.fill('')
+        await expect(missingGenre).toBeVisible({ timeout: 10000 })
+        await expect(missingGenre).toHaveAttribute('aria-label', 'needed to publish')
+
+        // Back as it was: the draft goes, and so does the mark.
+        await genre.fill(original)
+        await expect(missingGenre).toHaveCount(0, { timeout: 10000 })
     })
 
     test('cut shows time range in list and preview with cut has no errors', async ({ page }) => {

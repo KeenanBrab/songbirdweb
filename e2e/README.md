@@ -57,7 +57,7 @@ and starts a prod server automatically; just run `npx playwright test --project=
 | `search.spec.ts`       | Library search and queue-panel search                            |
 | `queue.spec.ts`        | Queue panel, skip-next, manual-next; the order queue changes reach the server in, a write that times out, a dead zone that ends on its own |
 | `playlist.spec.ts`     | Create / add / rename / delete                                    |
-| `editor.spec.ts`       | Modal open, properties, cuts/fades, draft save, artwork upload, search and fill, suggestions; specs that wait for an encoding job skip on CI |
+| `editor.spec.ts`       | Modal open, properties, cuts/fades, draft save, artwork upload, search and fill, suggestions, fields needed to publish, preview stops on back and save; specs that wait for an encoding job skip on CI |
 | `import.spec.ts`       | Drop file, dove banner, status counts, history                    |
 | `download.spec.ts`     | Song / album / URL modes                                         |
 | `explore.spec.ts`      | Window/sort/view filters, search                                 |
@@ -96,14 +96,14 @@ Tests read from `.env.local` at repo root:
 | `E2E_EDITOR_USERNAME` / `_PASSWORD` | editor.spec.ts                                     |
 | `E2E_BULK_USERNAME` / `_PASSWORD`   | bulk-select.spec.ts                                |
 | `E2E_IMPORT_USERNAME` / `_PASSWORD` | import.spec.ts                                     |
-| `E2E_QUEUE_USERNAME` / `_PASSWORD`  | queue.spec.ts, search.spec.ts (queue search block) |
+| `E2E_QUEUE_USERNAME` / `_PASSWORD`  | queue.spec.ts, search.spec.ts queue block, as `<name>-w<N>`: one user per worker (`queueUsername()`) |
 | `E2E_PLAYER_USERNAME` / `_PASSWORD` | player.spec.ts                                     |
 | `E2E_SYNC_USERNAME` / `_PASSWORD`   | player-sync.spec.ts                                |
 | `E2E_DOWNLOAD_USERNAME` / `_PASSWORD` | download.spec.ts                                 |
 | `E2E_SETTINGS_USERNAME` / `_PASSWORD` | settings.spec.ts (audio format block)            |
 | `E2E_LIBRARY_USERNAME` / `_PASSWORD` | library.spec.ts                                   |
 | `E2E_SEARCH_USERNAME` / `_PASSWORD`  | search.spec.ts (library search block)             |
-| `E2E_ERROR_USERNAME` / `_PASSWORD`   | error-states.spec.ts                              |
+| `E2E_ERROR_USERNAME` / `_PASSWORD`   | error-states.spec.ts, as `<name>-w<N>`: one user per worker (`errorUsername()`) |
 | `E2E_OFFLINE_USERNAME` / `_PASSWORD` | e2e-prod/offline-songs.spec.ts; with suffixes `-art`, `-lib`, `-prefetch`, `-tabs`, `-share` the specs that need their own account |
 | `NEXT_PUBLIC_API_BASE_URL`        | Empty in dev (browser uses relative URLs through Next proxy) |
 | `E2E_API_BASE_URL`                | Override when API is on a different host                |
@@ -199,4 +199,11 @@ test.afterAll(async () => {
 - New helpers go in `helpers.ts`, not inline in specs
 
 Per-spec user isolation eliminates the main source of flakiness (parallel specs stomping
-shared player state, settings, and library contents).
+shared player state, settings, and library contents). A spec whose own tests run in
+parallel and change server state gets a user per worker (error-states, queue).
+
+`page.route` does not see requests the service worker sends, and once the worker
+claims the page (any time after the first load) it sends the API's. A spec that
+mocks API failures uses `test.use({ serviceWorkers: 'block' })`, unless it is
+testing the worker. Mock an API error on `/v1/download/*` as JSON: a plain-text
+500 there reads as the proxy down and takes the app offline.
